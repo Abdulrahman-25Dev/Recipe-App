@@ -4,7 +4,6 @@ import {
   TouchableOpacity,
   ImageBackground,
   Text,
-  ActivityIndicator,
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { useRouter, Stack } from "expo-router";
@@ -15,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import i18n from "@/i18next/i18n";
 import { db } from "@/src/api/firebase";
 import { collection, getDocs } from "firebase/firestore";
+import CategoriesSkeleton from "@/components/CategoriesSkeleton";
 
 export default function CategoriesScreen() {
   const [categories, setCategories] = useState<any[]>([]);
@@ -46,11 +46,11 @@ export default function CategoriesScreen() {
           uniqueCategories.set(catName, {
             name: catName,
             nameAr: catNameAr,
-            image: data.image, 
-            mealCount: 0, 
+            image: data.image,
+            mealCount: 0,
           });
         }
-        
+
         if (uniqueCategories.has(catName)) {
           uniqueCategories.get(catName).mealCount += 1;
         }
@@ -160,12 +160,7 @@ export default function CategoriesScreen() {
       </View>
 
       {loading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" color="#FD802E" />
-          <Text className="text-text mt-4 text-md">
-            جاري تحميل التصنيفات...
-          </Text>
-        </View>
+        <CategoriesSkeleton />
       ) : (
         <FlashList
           data={categories}

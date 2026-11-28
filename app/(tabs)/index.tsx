@@ -15,6 +15,7 @@ import { Redirect, router } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { useTranslation } from "react-i18next";
 import { getMealsByCategory } from "../../src/api/meal";
+import RecipeSkeleton from "../../components/RecipeSkeleton";
 import {
   getLocalizedMealName,
   useAppLanguage,
@@ -192,13 +193,9 @@ export default function Index() {
       </View>
 
       {/* Meals Content */}
+      {/* Meals Content */}
       {loading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator color="#FD802E" size="large" />
-          <Text className="text-text dark:text-darkText mt-4 text-md">
-            {t("loading recipes")}
-          </Text>
-        </View>
+        <RecipeSkeleton />
       ) : meals.length === 0 ? (
         <View className="flex-1 items-center justify-center">
           <Text className="text-text dark:text-darkText text-base">

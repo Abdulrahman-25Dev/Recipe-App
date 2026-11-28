@@ -3,7 +3,6 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  ActivityIndicator,
   ImageBackground,
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
@@ -22,6 +21,7 @@ import {
   getLocalizedMealName,
   useAppLanguage,
 } from "../../src/utils/localizedMeal";
+import SearchSkeleton from "../../components/SearchSkeleton";
 
 // استبدلنا apiClient بـ Firebase
 import { db } from "../../src/api/firebase";
@@ -266,7 +266,7 @@ export default function Search() {
         )}
 
       {loading && (
-        <ActivityIndicator size="large" color="#FD802E" className="mt-8" />
+        <SearchSkeleton />
       )}
 
       {!loading &&

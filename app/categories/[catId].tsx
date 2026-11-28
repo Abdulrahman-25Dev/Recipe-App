@@ -4,7 +4,6 @@ import {
   TouchableOpacity,
   ImageBackground,
   Text,
-  ActivityIndicator,
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { useRouter, useLocalSearchParams, Stack } from "expo-router";
@@ -14,6 +13,8 @@ import i18n from "@/i18next/i18n";
 // استبدلنا apiClient بـ Firebase
 import { db } from "@/src/api/firebase";
 import { collection, query, where, getDocs } from "firebase/firestore";
+import RecipeSkeleton from "../../components/RecipeSkeleton";
+
 
 const DEFAULT_MEAL_IMAGE =
   "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500&q=80";
@@ -143,12 +144,7 @@ export default function CategoryMealsScreen() {
 
       {/* Content */}
       {loading ? (
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" color="#FD802E" />
-          <Text className="text-text dark:text-darkText mt-3 font-semibold">
-            {isRTL ? "جاري تحميل الوصفات..." : "Loading recipes..."}
-          </Text>
-        </View>
+          <RecipeSkeleton />
       ) : meals.length > 0 ? (
         <FlashList
           data={meals}
