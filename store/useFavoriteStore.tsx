@@ -1,113 +1,104 @@
-import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import {
-  addFavoriteRemote,
-  removeFavoriteRemote,
-  clearFavoritesRemote,
-} from '../src/api/authService';
-export interface Meal {
+import { create } from "zustand";
+import { db, auth } from "../src/api/firebase";
+import { doc, setDoc, deleteDoc, collection, getDocs } from "firebase/firestore";
+
+export type Meal = {
   _id?: string;
+  id?: string;
   idMeal?: string;
   externalId?: string;
   title?: string;
-  strMeal?: string;
+  titleAr?: string;
+  image?: string;
   strMealThumb?: string;
-  strInstructions?: string;
-  calories?: number;
-  calorieCategory?: "Low" | "Medium" | "High";
-  calorieCategoryAr?: "قليلة" | "متوسطة" | "عالية";
-  [key: string]: any; // للسماح بأي حقول أخرى تأتي من API
-  favorite?: boolean;
-  // أضف أي حقول أخرى تحتاجها من API
-}
-
-const getMealId = (meal: Meal): string =>
-  String(meal._id || meal.idMeal || meal.externalId || "");
-
-const isLoggedIn = async (): Promise<boolean> => {
-  try {
-    return !!(await AsyncStorage.getItem('userToken'));
-  } catch {
-    return false;
-  }
+  category?: string;
+  categoryAr?: string;
+  [key: string]: any;
 };
 
-// تحويل وصفة قادمة من السيرفر إلى شكل Meal المستخدم في التطبيق
-export const recipeToMeal = (recipe: any): Meal => ({
-  _id: recipe._id,
-  title: recipe.title,
-  titleAr: recipe.titleAr,
-  image: recipe.image,
-  externalId: recipe.externalId,
-  strMeal: recipe.title,
-  strMealThumb: recipe.image,
-  category: recipe.category,
-  categoryAr: recipe.categoryAr,
-  country: recipe.country,
-  countryAr: recipe.countryAr,
-  calories: recipe.calories,
-  calorieCategory: recipe.calorieCategory,
-  calorieCategoryAr: recipe.calorieCategoryAr,
-  ingredients: recipe.ingredients,
-  ingredientsAr: recipe.ingredientsAr,
-});
-
-interface FavoritesState {
+interface FavoriteState {
   favorites: Meal[];
-  toggleFavorite: (meal: Meal) => void;
-  isFavorite: (mealId: string) => boolean;
-  clearFavorites: () => void;
   setFavorites: (meals: Meal[]) => void;
+  toggleFavorite: (meal: Meal) => Promise<void>;
+  clearFavorites: () => Promise<void>;
+  loadFavorites: () => Promise<void>;
 }
 
-export const useFavorites = create<FavoritesState>()(
-  persist(
-    (set, get) => ({
-      favorites: [],
+export const useFavorites = create<FavoriteState>((set, get) => ({
+  favorites: [],
+  setFavorites: (meals) => set({ favorites: meals }),
 
-      toggleFavorite: (meal) => {
-        const { favorites } = get();
-        const mealId = getMealId(meal);
-        const isExist =
-          mealId !== "" &&
-          favorites.some((f) => getMealId(f) === mealId);
-
-        if (isExist) {
-          // حذف من المفضلة
-          set({
-            favorites: favorites.filter((f) => getMealId(f) !== mealId),
-          });
-          isLoggedIn().then((loggedIn) => {
-            if (loggedIn) removeFavoriteRemote(mealId).catch(() => {});
-          });
-        } else {
-          // إضافة للمفضلة
-          set({
-            favorites: [...favorites, meal],
-          });
-          isLoggedIn().then((loggedIn) => {
-            if (loggedIn) addFavoriteRemote(mealId).catch(() => {});
-          });
-        }
-      },
-      isFavorite: (mealId) => {
-        const { favorites } = get();
-        return favorites.some((f) => getMealId(f) === mealId);
-      },
-      clearFavorites: () => {
-        set({ favorites: [] });
-        isLoggedIn().then((loggedIn) => {
-          if (loggedIn) clearFavoritesRemote().catch(() => {});
-        });
-      },
-      setFavorites: (meals) => {
-        set({ favorites: meals });
-      },
-    }),
-    {
-      name: 'recipe-favorites',
-      storage: createJSONStorage(() => AsyncStorage),
+  // دالة تحميل المفضلة من Firebase
+  loadFavorites: async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+    
+    try {
+      const favRef = collection(db, "users", user.uid, "favorites");
+      const snapshot = await getDocs(favRef);
+      const meals: Meal[] = [];
+      snapshot.forEach((doc) => {
+        meals.push(doc.data() as Meal);
+      });
+      set({ favorites: meals });
+    } catch (error) {
+      console.error("خطأ في تحميل المفضلة:", error);
     }
-  )
-);
+  },
+
+  // دالة إضافة/حذف من المفضلة (وتحديث Firebase)
+  toggleFavorite: async (meal) => {
+    const user = auth.currentUser;
+    if (!user) {
+      console.error("يجب تسجيل الدخول أولاً");
+      return;
+    }
+
+    const mealId = String(meal.id || meal._id || meal.idMeal || meal.externalId);
+    const currentFavorites = get().favorites;
+    const isFav = currentFavorites.some(
+      (f) => String(f.id || f._id || f.idMeal || f.externalId) === mealId
+    );
+
+    try {
+      const favDocRef = doc(db, "users", user.uid, "favorites", mealId);
+
+      if (isFav) {
+        // حذف من Firebase
+        await deleteDoc(favDocRef);
+        // تحديث الحالة المحلية
+        set({
+          favorites: currentFavorites.filter(
+            (f) => String(f.id || f._id || f.idMeal || f.externalId) !== mealId
+          ),
+        });
+      } else {
+        // إضافة إلى Firebase
+        await setDoc(favDocRef, meal);
+        // تحديث الحالة المحلية
+        set({ favorites: [...currentFavorites, meal] });
+      }
+    } catch (error) {
+      console.error("خطأ في تحديث المفضلة:", error);
+    }
+  },
+
+  // دالة مسح كل المفضلة
+  clearFavorites: async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+
+    try {
+      const favRef = collection(db, "users", user.uid, "favorites");
+      const snapshot = await getDocs(favRef);
+      
+      // حذف كل وثيقة واحدة تلو الأخرى
+      const deletePromises = snapshot.docs.map((doc) => deleteDoc(doc.ref));
+      await Promise.all(deletePromises);
+      
+      set({ favorites: [] });
+    } catch (error) {
+      console.error("خطأ في مسح المفضلة:", error);
+    }
+  },
+}));

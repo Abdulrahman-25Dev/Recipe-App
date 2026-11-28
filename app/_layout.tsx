@@ -2,7 +2,7 @@ import i18n from "../i18next/i18n";
 import "./global.css";
 import { useTheme } from "../store/useTheme";
 import { useEffect, useState } from "react";
-import { useColorScheme } from "nativewind"; 
+import { useColorScheme } from "nativewind";
 import { I18nManager, View, ActivityIndicator } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Stack } from "expo-router";
@@ -10,6 +10,7 @@ import CustomSplash from "../components/CustomSplash";
 import Onboarding from "../components/Onboarding";
 import { AlertProvider } from "../components/CustomAlert";
 import OfflineAlert from "../components/OfflineAlert";
+import { useFavorites } from "../store/useFavoriteStore";
 
 I18nManager.allowRTL(false);
 I18nManager.forceRTL(false);
@@ -22,6 +23,15 @@ export default function RootLayout() {
 
   const { setColorScheme } = useColorScheme();
   const { isDark, language } = useTheme();
+
+  const loadFavorites = useFavorites((state) => state.loadFavorites);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      loadFavorites();
+    }, 1000); // ننتظر ثانية عشان Firebase يخلص تهيئة الجلسة
+    return () => clearTimeout(timer);
+  }, []);
 
   // 1. التحقق مما إذا كانت هذه هي المرة الأولى لفتح التطبيق
   useEffect(() => {
@@ -41,7 +51,7 @@ export default function RootLayout() {
   }, []);
 
   // 2. تحديث المظهر
-  useEffect(() => { 
+  useEffect(() => {
     setColorScheme(isDark ? "dark" : "light");
   }, [isDark, setColorScheme]);
 

@@ -1,34 +1,40 @@
-import { apiClient } from "./client";
+import { db } from "./firebase";
+import { collection, getDocs, query, where, doc, getDoc } from "firebase/firestore";
 
+// دالة لجلب الوصفات حسب التصنيف
 export const getMealsByCategory = async (category: string) => {
   try {
-    const response = await apiClient.get(`/recipes/category/${category}`);
-
-    // التحقق هل البيانات مصفوفة أم كائن يحوي مصفوفة
-    if (Array.isArray(response.data)) {
-      return response.data;
-    } else if (response.data?.data && Array.isArray(response.data.data)) {
-      return response.data.data;
-    } else if (response.data?.recipes && Array.isArray(response.data.recipes)) {
-      return response.data.recipes;
-    }
-    return [];
-  } catch (error: any) {
-    console.error("Error fetching meals by category:", error.response?.data || error.message);
+    const recipesRef = collection(db, "recipes");
+    // نبحث عن الوصفات التي تطابق التصنيف
+    const q = query(recipesRef, where("category", "==", category));
+    const querySnapshot = await getDocs(q);
+    
+    const meals: any[] = [];
+    querySnapshot.forEach((doc) => {
+      meals.push({ id: doc.id, ...doc.data() });
+    });
+    
+    return meals;
+  } catch (error) {
+    console.error("خطأ في جلب الوصفات:", error);
     return [];
   }
 };
 
+// دالة لجلب وصفة واحدة بواسطة الـ ID
 export const getMealById = async (id: string) => {
   try {
-    const response = await apiClient.get(`/recipes/${id}`);
+    const docRef = doc(db, "recipes", id);
+    const docSnap = await getDoc(docRef);
     
-    // التعامل مع مرونة هيكل البيانات المرجعة
-    if (response.data?.data) return response.data.data;
-    if (response.data?.recipe) return response.data.recipe;
-    return response.data;
-  } catch (error: any) {
-    console.error("Error fetching meal details:", error.response?.data || error.message);
+    if (docSnap.exists()) {
+      return { id: docSnap.id, ...docSnap.data() };
+    } else {
+      console.log("لا توجد وصفة بهذا المعرف");
+      return null;
+    }
+  } catch (error) {
+    console.error("خطأ في جلب تفاصيل الوصفة:", error);
     return null;
   }
 };

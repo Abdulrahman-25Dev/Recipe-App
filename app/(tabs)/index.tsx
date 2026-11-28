@@ -1,3 +1,5 @@
+import { onAuthStateChanged } from "firebase/auth";
+import { auth } from "../../src/api/firebase"; // تأكد من المسار
 import {
   Text,
   View,
@@ -11,10 +13,12 @@ import { FlashList } from "@shopify/flash-list";
 import { useEffect, useState } from "react";
 import { Redirect, router } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useTranslation } from "react-i18next";
 import { getMealsByCategory } from "../../src/api/meal";
-import { getLocalizedMealName, useAppLanguage } from "../../src/utils/localizedMeal";
+import {
+  getLocalizedMealName,
+  useAppLanguage,
+} from "../../src/utils/localizedMeal";
 import { Coffee, Salad, UtensilsCrossed } from "lucide-react-native";
 
 // تحديث الواجهة لتناسب قاعدة البيانات الخاصة بك
@@ -55,26 +59,19 @@ export default function Index() {
 
   const categories = ["Chicken", "Seafood", "Beef", "Lamb"];
 
-  // حارس الدخول: بدون توكن نعيد التوجيه لشاشة تسجيل الدخول
-  // حتى لا يفتح التطبيق على الصفحة الرئيسية بدون حساب
+
+  // داخل المكون Index:
   const [authChecked, setAuthChecked] = useState(false);
   const [isAuthed, setIsAuthed] = useState(false);
 
-  useEffect(() => {
-    let isMounted = true;
-    AsyncStorage.getItem("userToken")
-      .then((token) => {
-        if (isMounted) setIsAuthed(!!token);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (isMounted) setAuthChecked(true);
-      });
-    return () => {
-      isMounted = false;
-    };
+    useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      console.log("🔥 حالة المستخدم في Firebase:", user ? user.email : "لا يوجد مستخدم");
+      setIsAuthed(!!user);
+      setAuthChecked(true);
+    });
+    return unsubscribe;
   }, []);
-
   useEffect(() => {
     let isMounted = true;
 
@@ -131,15 +128,15 @@ export default function Index() {
             }}
           >
             {t(getGreetingKey())}
-          </Text> 
+          </Text>
         </View>
-          {getGreetingKey() === "greeting morning" ? (
-            <Coffee color="#FD802E" size={24}  />
-          ) : getGreetingKey() === "greeting afternoon" ? (
-            <Salad color="#FD802E" size={24} />
-          ) : (
-            <UtensilsCrossed color="#FD802E" size={24} />
-          )}
+        {getGreetingKey() === "greeting morning" ? (
+          <Coffee color="#FD802E" size={24} />
+        ) : getGreetingKey() === "greeting afternoon" ? (
+          <Salad color="#FD802E" size={24} />
+        ) : (
+          <UtensilsCrossed color="#FD802E" size={24} />
+        )}
       </View>
 
       {/* Categories Header */}

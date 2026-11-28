@@ -13,7 +13,7 @@ import {
 } from "../../src/utils/localizedMeal";
 
 const getMealId = (item: Meal): string =>
-  String(item._id || item.idMeal || item.externalId || "");
+  String(item.id || item._id || item.idMeal || item.externalId || "");
 
 const Favorites = () => {
   const { t } = useTranslation();
