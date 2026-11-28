@@ -11,15 +11,16 @@ import {
 } from "react-native";
 import { useRouter } from "expo-router";
 import { TextInput } from "react-native-paper";
-import { loginUser, getMe } from "../../src/api/authService";
-import { applyAccountData } from "../../src/utils/accountSync";
+import { loginUser } from "../../src/api/authService";
 import { useTheme } from "../../store/useTheme";
 import { useAlert } from "../../components/CustomAlert";
+import { useFavorites } from "../../store/useFavoriteStore"; // ضفنا ده عشان نحمل المفضلة
 
 export default function LoginScreen() {
   const router = useRouter();
   const { isDark } = useTheme();
   const { alert } = useAlert();
+  const loadFavorites = useFavorites((state) => state.loadFavorites); // دالة تحميل المفضلة
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -34,16 +35,12 @@ export default function LoginScreen() {
 
     setLoading(true);
     try {
+      // 1. تسجيل الدخول
       const data = await loginUser(email, password);
-      // تحميل المفضلة والتفضيلات المحفوظة في الحساب
-      try {
-        const me = await getMe();
-        await applyAccountData(me);
-      } catch {}
-      alert(
-        "أهلاً بك! 🍳",
-        `تم تسجيل الدخول بنجاح، مرحباً ${data.user.name}`
-      );
+      
+      // 2. تحميل المفضلة الخاصة بالمستخدم من Firebase
+      await loadFavorites();
+      
       router.replace("/(tabs)");
     } catch (error: any) {
       alert("خطأ في الدخول", error.message);
@@ -77,7 +74,6 @@ export default function LoginScreen() {
           }}
           className="p-6"
         >
-          {/* نموذج البيانات */}
           <View className="gap-3">
             <TextInput
               mode="outlined"
@@ -119,7 +115,6 @@ export default function LoginScreen() {
               }
             />
 
-            {/* زر تسجيل الدخول */}
             <TouchableOpacity
               onPress={handleLogin}
               disabled={loading}
@@ -135,7 +130,6 @@ export default function LoginScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* التنقل لإنشاء حساب */}
           <View className="flex-row justify-center mt-6 gap-1.5">
             <TouchableOpacity onPress={() => router.push("./Register")}>
               <Text className="text-[#FD802E] font-bold text-md">

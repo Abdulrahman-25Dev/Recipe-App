@@ -12,7 +12,6 @@ import { Feather, Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { useTranslation } from "react-i18next";
-import { apiClient } from "../../src/api/client"; // استيراد العميل المعرف لديك المربوط بالباك إند
 import { Filter, SearchX } from "lucide-react-native";
 import i18n from "../../i18next/i18n";
 import FilterBottomSheet, {
@@ -24,16 +23,14 @@ import {
   useAppLanguage,
 } from "../../src/utils/localizedMeal";
 
+// استبدلنا apiClient بـ Firebase
+import { db } from "../../src/api/firebase";
+import { collection, getDocs } from "firebase/firestore";
+
 const EMPTY_FILTERS: RecipeFilters = {
   calorie: null,
   category: null,
   ingredients: null,
-};
-const INGREDIENTS_API_MAP: Record<string, string> = {
-  "0-5": "5-or-fewer",
-  "6-10": "6-10",
-  "11-15": "11-15",
-  "16+": "16-plus",
 };
 
 export default function Search() {
@@ -46,27 +43,29 @@ export default function Search() {
   const [isFilterVisible, setFilterVisible] = useState(false);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
 
-const isArabic = i18n.language === "ar"; // تحقق من اللغة الحالية
+  const isArabic = i18n.language === "ar";
 
+  // 1. جلب التصنيفات من Firebase (للفلتر)
   useEffect(() => {
     const fetchCategories = async () => {
       try {
-        const response = await apiClient.get("/recipes/categories");
-        const data =
-          response.data?.data || response.data?.categories || response.data || [];
-        const list = Array.isArray(data) ? data : [];
-        const mapped: CategoryOption[] = list
-          .map((cat: any) => {
-            const name =
-              cat.category || cat.name || cat.strCategory || cat.title || "";
-            return {
-              key: name,
-              label: name,
-              labelAr: cat.categoryAr || cat.nameAr || name,
-            };
-          })
-          .filter((c: CategoryOption) => c.key && c.key.toLowerCase() !== "pork");
-        setCategories(mapped);
+        const querySnapshot = await getDocs(collection(db, "recipes"));
+        const uniqueCategories = new Map();
+
+        querySnapshot.forEach((doc) => {
+          const data = doc.data();
+          const catName = data.category || "Other";
+          const catNameAr = data.categoryAr || catName;
+
+          if (!uniqueCategories.has(catName) && catName.toLowerCase() !== "pork") {
+            uniqueCategories.set(catName, {
+              key: catName,
+              label: catName,
+              labelAr: catNameAr,
+            });
+          }
+        });
+        setCategories(Array.from(uniqueCategories.values()));
       } catch (error) {
         console.error("Error fetching categories:", error);
         setCategories([]);
@@ -75,6 +74,7 @@ const isArabic = i18n.language === "ar"; // تحقق من اللغة الحال�
     fetchCategories();
   }, []);
 
+  // 2. البحث والفلترة من Firebase
   useEffect(() => {
     const hasActiveFilters =
       filters.calorie !== null ||
@@ -89,21 +89,50 @@ const isArabic = i18n.language === "ar"; // تحقق من اللغة الحال�
 
       setLoading(true);
       try {
-        const params = new URLSearchParams();
-        if (query.trim()) params.append("query", query.trim());
-        if (filters.calorie) params.append("calories", filters.calorie);
-        if (filters.category) params.append("category", filters.category);
-        if (filters.ingredients)
-          params.append(
-            "ingredientsCount",
-            INGREDIENTS_API_MAP[filters.ingredients] ?? filters.ingredients,
-          );
+        const querySnapshot = await getDocs(collection(db, "recipes"));
+        let allRecipes: any[] = [];
+        querySnapshot.forEach((doc) => {
+          allRecipes.push({ id: doc.id, ...doc.data() });
+        });
 
-        const response = await apiClient.get(
-          `/recipes/search?${params.toString()}`,
-        );
-        const data = response.data?.data || response.data?.recipes || [];
-        setResults(Array.isArray(data) ? data : []);
+        // فلترة النتائج محلياً
+        const filteredResults = allRecipes.filter((recipe) => {
+          let match = true;
+
+          // فلترة النص (تدور في الاسم بالعربي والإنجليزي)
+          if (query.trim()) {
+            const q = query.toLowerCase();
+            const title = (recipe.title || "").toLowerCase();
+            const titleAr = (recipe.titleAr || "").toLowerCase();
+            if (!title.includes(q) && !titleAr.includes(q)) {
+              match = false;
+            }
+          }
+
+          // فلترة التصنيف
+          if (filters.category && recipe.category !== filters.category) {
+            match = false;
+          }
+
+          // فلترة السعرات
+          if (filters.calorie) {
+            const cat = recipe.calorieCategory || recipe.calorieCategoryAr;
+            if (cat !== filters.calorie) match = false;
+          }
+
+          // فلترة عدد المكونات
+          if (filters.ingredients) {
+            const count = recipe.ingredients?.length ?? recipe.ingredientsAr?.length ?? 0;
+            if (filters.ingredients === "0-5" && count > 5) match = false;
+            if (filters.ingredients === "6-10" && (count < 6 || count > 10)) match = false;
+            if (filters.ingredients === "11-15" && (count < 11 || count > 15)) match = false;
+            if (filters.ingredients === "16+" && count < 16) match = false;
+          }
+
+          return match;
+        });
+
+        setResults(filteredResults);
       } catch (err) {
         console.log("خطأ أثناء جلب الوصفات:", err);
         setResults([]);
@@ -114,7 +143,7 @@ const isArabic = i18n.language === "ar"; // تحقق من اللغة الحال�
 
     const delay = setTimeout(() => {
       fetchMeals();
-    }, 400);
+    }, 400); // تأخير بسيط عشان ما يبحثش مع كل حرف
 
     return () => clearTimeout(delay);
   }, [query, filters]);
@@ -270,12 +299,12 @@ const isArabic = i18n.language === "ar"; // تحقق من اللغة الحال�
         data={results}
         numColumns={2}
         keyExtractor={(item) =>
-          item._id || item.idMeal || Math.random().toString()
+          item.id || Math.random().toString()
         }
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 100 }}
         renderItem={({ item }) => {
-          const id = item._id || item.idMeal;
+          const id = item.id; // معرف Firebase
           const title = getLocalizedMealName(item, language);
           const image = item.image || item.imageUrl || item.strMealThumb;
           const area =

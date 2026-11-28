@@ -15,8 +15,10 @@ import { useTranslation } from "react-i18next";
 import { Eye, EyeOff, KeyRound, ChevronLeft, ChevronRight } from "lucide-react-native";
 import i18n from "../../i18next/i18n";
 import { useAlert } from "../../components/CustomAlert";
-import { changePasswordRemote } from "../../src/api/authService";
 import { useTheme } from "../../store/useTheme";
+// استبدلنا authService القديم بـ Firebase
+import { auth } from "../../src/api/firebase";
+import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
 
 export default function ChangePasswordScreen() {
   const { isDark } = useTheme();
@@ -41,6 +43,7 @@ export default function ChangePasswordScreen() {
   const [saving, setSaving] = useState(false);
 
   const handleUpdate = async () => {
+    // 1. التحقق من المدخلات
     if (!currentPassword) {
       alert(t("notice"), t("enter current password"));
       return;
@@ -54,9 +57,21 @@ export default function ChangePasswordScreen() {
       return;
     }
 
+    const user = auth.currentUser;
+    if (!user || !user.email) {
+      alert(t("error"), "لم يتم العثور على المستخدم");
+      return;
+    }
+
     setSaving(true);
     try {
-      await changePasswordRemote(currentPassword, newPassword);
+      // 2. Firebase يتطلب إعادة المصادقة قبل تغيير كلمة المرور
+      const credential = EmailAuthProvider.credential(user.email, currentPassword);
+      await reauthenticateWithCredential(user, credential);
+
+      // 3. تحديث كلمة المرور
+      await updatePassword(user, newPassword);
+
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
@@ -64,7 +79,14 @@ export default function ChangePasswordScreen() {
         { text: t("ok"), onPress: () => router.back() },
       ]);
     } catch (error: any) {
-      alert(t("error"), error.message);
+      // ترجمة أخطاء Firebase
+      let errorMsg = error.message;
+      if (error.code === "auth/wrong-password") {
+        errorMsg = t("current password is incorrect");
+      } else if (error.code === "auth/too-many-requests") {
+        errorMsg = "محاولات كثيرة، يرجى المحاولة لاحقاً";
+      }
+      alert(t("error"), errorMsg);
     } finally {
       setSaving(false);
     }
@@ -81,7 +103,7 @@ export default function ChangePasswordScreen() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       className="flex-1 bg-background dark:bg-darkBackground"
     >
-      {/* الهيدر: زر الرجوع + العنوان */}
+      {/* الهيدر */}
       <View className="relative flex-row items-center justify-center py-4 mt-10">
         <Pressable
           onPress={() => router.back()}
@@ -120,9 +142,7 @@ export default function ChangePasswordScreen() {
           {/* الحقول */}
           <View className="gap-5 mb-6">
             <View className="gap-2">
-              <Text
-                className={`text-sm font-semibold text-text dark:text-darkText ${isRTL ? "text-right" : "text-left"}`}
-              >
+              <Text className={`text-sm font-semibold text-text dark:text-darkText ${isRTL ? "text-right" : "text-left"}`}>
                 {t("current password")}
               </Text>
               <View className="flex-row items-center rounded-2xl border px-4" style={inputBase}>
@@ -146,9 +166,7 @@ export default function ChangePasswordScreen() {
             </View>
 
             <View className="gap-2">
-              <Text
-                className={`text-sm font-semibold text-text dark:text-darkText ${isRTL ? "text-right" : "text-left"}`}
-              >
+              <Text className={`text-sm font-semibold text-text dark:text-darkText ${isRTL ? "text-right" : "text-left"}`}>
                 {t("new password")}
               </Text>
               <View className="flex-row items-center rounded-2xl border px-4" style={inputBase}>
@@ -172,9 +190,7 @@ export default function ChangePasswordScreen() {
             </View>
 
             <View className="gap-2">
-              <Text
-                className={`text-sm font-semibold text-text dark:text-darkText ${isRTL ? "text-right" : "text-left"}`}
-              >
+              <Text className={`text-sm font-semibold text-text dark:text-darkText ${isRTL ? "text-right" : "text-left"}`}>
                 {t("confirm new password")}
               </Text>
               <View
@@ -205,10 +221,7 @@ export default function ChangePasswordScreen() {
                 </Pressable>
               </View>
               {confirmPassword && confirmPassword !== newPassword && (
-                <Text
-                  className={`text-xs mt-1 ${isRTL ? "text-right" : "text-left"}`}
-                  style={{ color: "#EF4444" }}
-                >
+                <Text className={`text-xs mt-1 ${isRTL ? "text-right" : "text-left"}`} style={{ color: "#EF4444" }}>
                   {t("passwords not match")}
                 </Text>
               )}

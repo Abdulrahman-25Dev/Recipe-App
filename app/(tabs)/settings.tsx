@@ -1,8 +1,10 @@
-import React, { useState } from "react";
+import React, { useState, useCallback } from "react";
 import { View, Text, ScrollView, Switch, Pressable, Image } from "react-native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { logoutUser, deleteAccountRemote } from "../../src/api/authService";
-import { useFavorites } from "../../store/useFavoriteStore"; // تأكد من مسار ملف الستور عندك
+// استبدلنا AsyncStorage بـ Firebase
+import { auth, db } from "../../src/api/firebase";
+import { doc, getDoc, deleteDoc } from "firebase/firestore";
+import { logoutUser } from "../../src/api/authService";
+import { useFavorites } from "../../store/useFavoriteStore";
 import { useTheme } from "../../store/useTheme";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18next/i18n";
@@ -26,8 +28,8 @@ import {
 export default function SettingsScreen() {
   const { t } = useTranslation();
   const isRTL = i18n.language === "ar";
-  // جلب البيانات من الستور
-  const { favorites, clearFavorites } = useFavorites();
+  
+  const { favorites, clearFavorites, setFavorites } = useFavorites();
 
   const { isDark, toggleTheme } = useTheme();
 
@@ -40,19 +42,28 @@ export default function SettingsScreen() {
   const [profileImage, setProfileImage] = useState<string | null>(null);
   const [bio, setBio] = useState("");
 
+  // جلب بيانات المستخدم من Firestore عند فتح الشاشة
   useFocusEffect(
-    React.useCallback(() => {
-      AsyncStorage.getItem("userData")
-        .then((data) => {
-          if (data) {
-            const user = JSON.parse(data);
-            setUsername(user.name || "");
-            setProfileImage(user.profileImage || null);
-            setBio(user.bio || "");
+    useCallback(() => {
+      const fetchUserData = async () => {
+        const user = auth.currentUser;
+        if (!user) return;
+
+        try {
+          const userDoc = await getDoc(doc(db, "users", user.uid));
+          if (userDoc.exists()) {
+            const data = userDoc.data();
+            setUsername(data.name || user.displayName || "");
+            setProfileImage(data.profileImage || null);
+            setBio(data.bio || "");
           }
-        })
-        .catch(() => {});
-    }, []),
+        } catch (error) {
+          console.error("خطأ في جلب بيانات المستخدم:", error);
+        }
+      };
+      
+      fetchUserData();
+    }, [])
   );
 
   const confirmDeleteFavorites = () => {
@@ -70,33 +81,39 @@ export default function SettingsScreen() {
         style: "destructive",
         onPress: async () => {
           await logoutUser();
-          useFavorites.getState().setFavorites([]);
+          setFavorites([]); // تفريغ المفضلة المحلية عند الخروج
           router.replace("/Auth/Login");
         },
       },
     ]);
   };
 
+  // دالة حذف الحساب من Firebase
   const handleDeleteAccount = async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+
     try {
-      await deleteAccountRemote();
-      await logoutUser();
-      useFavorites.getState().setFavorites([]);
+      // 1. حذف بيانات المستخدم من Firestore
+      await deleteDoc(doc(db, "users", user.uid));
+      
+      // 2. حذف الحساب نفسه من Firebase Auth
+      await user.delete();
+      
+      setFavorites([]);
       router.replace("/Auth/Login");
     } catch (error: any) {
-      alert(t("error"), error.message || "");
+      alert(t("error"), error.message || "يجب تسجيل الدخول مرة أخرى لحذف الحساب.");
     }
   };
 
   const confirmDeleteAccount = () => {
-    // 1. تحذير أول: شرح العواقب
     alert(t("delete account"), t("delete account warning"), [
       { text: t("cancel"), style: "cancel" },
       {
         text: t("delete"),
         style: "destructive",
         onPress: () => {
-          // 2. تأكيد نهائي قبل الحذف الفعلي
           alert(t("delete account"), t("delete account confirm"), [
             { text: t("cancel"), style: "cancel" },
             {
@@ -110,10 +127,8 @@ export default function SettingsScreen() {
     ]);
   };
 
-  // حساب عدد المفضلة
   const favoritesCount = favorites.length;
 
-  // دالة الحصول على أكثر تصنيف مكرر (بحسب اللغة الحالية)
   const getTopCategory = () => {
     if (favoritesCount === 0) return "-";
     const categories = favorites
@@ -157,13 +172,12 @@ export default function SettingsScreen() {
         </Text>
       </View>
 
-      {/* 2. قسم الإحصائيات: مربعات الإحصائيات (Stat Cards) */}
+      {/* 2. قسم الإحصائيات */}
       <View className="px-5 mb-8">
         <Text className="text-right text-gray-400 dark:text-gray-300 font-bold mb-4 mr-2">
           {t("stats")}
         </Text>
         <View className="flex-row-reverse gap-4">
-          {/* مربع المفضلة - يقرأ من الستور */}
           <View className="flex-1 bg-card dark:bg-darkCard p-5 rounded-[35px] items-center shadow-sm border border-gray-50 dark:border-darkCard">
             <View className="bg-[#FD802E]/10 dark:bg-[#FD802E]/20 p-2.5 rounded-2xl mb-2">
               <Heart size={22} color="#FD802E" />
@@ -176,7 +190,6 @@ export default function SettingsScreen() {
             </Text>
           </View>
 
-          {/* مربع التصنيف المفضل */}
           <View className="flex-1 bg-white dark:bg-darkCard p-5 rounded-[35px] items-center shadow-sm border border-gray-50 dark:border-darkCard">
             <View className="bg-blue-50 dark:bg-blue-900 p-2.5 rounded-2xl mb-2">
               <Tag size={22} color="#3B82F6" />
@@ -196,24 +209,14 @@ export default function SettingsScreen() {
 
       {/* 3. قسم التفضيلات */}
       <View className="px-5 mb-8">
-        <Text
-          className={` text-gray-400 dark:text-gray-300 font-bold mb-4 mr-2 ${isRTL ? "text-right" : "text-left"}`}
-        >
+        <Text className={` text-gray-400 dark:text-gray-300 font-bold mb-4 mr-2 ${isRTL ? "text-right" : "text-left"}`}>
           {t("preferences")}
         </Text>
         <View className="bg-white dark:bg-darkCard rounded-[35px] p-5 shadow-sm border border-gray-50 dark:border-darkCard">
-          <View
-            className={`${isRTL ? "flex-row-reverse" : "flex-row"} items-center justify-between py-3 border-b border-gray-50 dark:border-darkCard`}
-          >
-            <View
-              className={`${isRTL ? "flex-row-reverse" : "flex-row"} items-center gap-4`}
-            >
+          <View className={`${isRTL ? "flex-row-reverse" : "flex-row"} items-center justify-between py-3 border-b border-gray-50 dark:border-darkCard`}>
+            <View className={`${isRTL ? "flex-row-reverse" : "flex-row"} items-center gap-4`}>
               <View className="bg-[#FD802E]/10 dark:bg-darkCard p-2.5 rounded-2xl">
-                {isDark ? (
-                  <Moon size={22} color="#FD802E" />
-                ) : (
-                  <Sun size={22} color="#FD802E" />
-                )}
+                {isDark ? <Moon size={22} color="#FD802E" /> : <Sun size={22} color="#FD802E" />}
               </View>
               <Text className="text-lg font-semibold text-gray-800 dark:text-darkText">
                 {t("theme")}
@@ -227,12 +230,8 @@ export default function SettingsScreen() {
             />
           </View>
 
-          <View
-            className={`${isRTL ? "flex-row-reverse" : "flex-row"} items-center justify-between py-1`}
-          >
-            <View
-              className={`${isRTL ? "flex-row-reverse" : "flex-row"} items-center gap-4`}
-            >
+          <View className={`${isRTL ? "flex-row-reverse" : "flex-row"} items-center justify-between py-1`}>
+            <View className={`${isRTL ? "flex-row-reverse" : "flex-row"} items-center gap-4`}>
               <View className="bg-blue-50 dark:bg-darkCard p-2.5 rounded-2xl">
                 <Languages size={22} color="#3B82F6" />
               </View>
@@ -241,7 +240,6 @@ export default function SettingsScreen() {
               </Text>
             </View>
             <View className="flex-row gap-4 p-2">
-              {/* زر العربية */}
               <Pressable
                 onPress={() => {
                   i18n.changeLanguage("ar");
@@ -253,14 +251,9 @@ export default function SettingsScreen() {
                     : "border-gray-300 dark:border-gray-600"
                 }`}
               >
-                <Text
-                  className={`text-xl font-bold ${language === "ar" ? "text-[#FD802E]" : "text-neutral-400"}`}
-                >
-                  ع
-                </Text>
+                <Text className={`text-xl font-bold ${language === "ar" ? "text-[#FD802E]" : "text-neutral-400"}`}>ع</Text>
               </Pressable>
 
-              {/* زر الإنجليزية */}
               <Pressable
                 onPress={() => {
                   i18n.changeLanguage("en");
@@ -272,11 +265,7 @@ export default function SettingsScreen() {
                     : "border-gray-300 dark:border-gray-600"
                 }`}
               >
-                <Text
-                  className={`text-xl font-bold ${language === "en" ? "text-[#FD802E]" : "text-neutral-400"}`}
-                >
-                  E
-                </Text>
+                <Text className={`text-xl font-bold ${language === "en" ? "text-[#FD802E]" : "text-neutral-400"}`}>E</Text>
               </Pressable>
             </View>
           </View>
@@ -285,9 +274,7 @@ export default function SettingsScreen() {
 
       {/* 4. قسم الحساب */}
       <View className="px-5 mb-8">
-        <Text
-          className={`text-gray-400 dark:text-gray-300 font-bold mb-4 mr-2 ${isRTL ? "text-right" : "text-left"}`}
-        >
+        <Text className={`text-gray-400 dark:text-gray-300 font-bold mb-4 mr-2 ${isRTL ? "text-right" : "text-left"}`}>
           {t("account")}
         </Text>
         <View className="bg-white dark:bg-darkCard rounded-[35px] p-5 shadow-sm border border-gray-50 dark:border-darkCard">
@@ -295,15 +282,11 @@ export default function SettingsScreen() {
             onPress={() => router.push("/account/EditProfile")}
             className={` items-center justify-between py-3 border-b border-gray-100 dark:border-gray-800 ${isRTL ? "flex-row-reverse" : "flex-row"}`}
           >
-            <View
-              className={`items-center gap-4 ${isRTL ? "flex-row-reverse" : "flex-row"}`}
-            >
+            <View className={`items-center gap-4 ${isRTL ? "flex-row-reverse" : "flex-row"}`}>
               <View className="bg-[#FD802E]/10 dark:bg-darkCard p-2.5 rounded-2xl">
                 <CircleUserRound size={22} color="#FD802E" />
               </View>
-              <Text className="text-lg font-semibold text-gray-800 dark:text-darkText">
-                {t("edit profile")}
-              </Text>
+              <Text className="text-lg font-semibold text-gray-800 dark:text-darkText">{t("edit profile")}</Text>
             </View>
           </Pressable>
 
@@ -311,15 +294,11 @@ export default function SettingsScreen() {
             onPress={() => router.push("/account/ChangePassword" as never)}
             className={` items-center justify-between py-3 border-b border-gray-100 dark:border-gray-800 ${isRTL ? "flex-row-reverse" : "flex-row"}`}
           >
-            <View
-              className={`items-center gap-4 ${isRTL ? "flex-row-reverse" : "flex-row"}`}
-            >
+            <View className={`items-center gap-4 ${isRTL ? "flex-row-reverse" : "flex-row"}`}>
               <View className="bg-blue-50 dark:bg-darkCard p-2.5 rounded-2xl">
                 <Lock size={22} color="#3B82F6" />
               </View>
-              <Text className="text-lg font-semibold text-gray-800 dark:text-darkText">
-                {t("change password")}
-              </Text>
+              <Text className="text-lg font-semibold text-gray-800 dark:text-darkText">{t("change password")}</Text>
             </View>
           </Pressable>
 
@@ -327,30 +306,23 @@ export default function SettingsScreen() {
             onPress={confirmDeleteAccount}
             className={` items-center justify-between py-3  border-b border-gray-100 dark:border-gray-800 ${isRTL ? "flex-row-reverse" : "flex-row"}`}
           >
-            <View
-              className={`items-center gap-4 ${isRTL ? "flex-row-reverse" : "flex-row"}`}
-            >
+            <View className={`items-center gap-4 ${isRTL ? "flex-row-reverse" : "flex-row"}`}>
               <View className="bg-red-50 dark:bg-darkCard p-2.5 rounded-2xl">
                 <Trash size={22} color="#EF4444" />
               </View>
-              <Text className="text-lg font-semibold text-red-500">
-                {t("delete account")}
-              </Text>
+              <Text className="text-lg font-semibold text-red-500">{t("delete account")}</Text>
             </View>
           </Pressable>
+          
           <Pressable
             onPress={handleLogout}
             className={` items-center justify-between py-3 ${isRTL ? "flex-row-reverse" : "flex-row"}`}
           >
-            <View
-              className={`items-center gap-4 ${isRTL ? "flex-row-reverse" : "flex-row"}`}
-            >
+            <View className={`items-center gap-4 ${isRTL ? "flex-row-reverse" : "flex-row"}`}>
               <View className="bg-red-50 dark:bg-darkCard p-2.5 rounded-2xl">
                 <LogOut size={22} color="#EF4444" />
               </View>
-              <Text className="text-lg font-semibold text-red-500">
-                {t("logout")}
-              </Text>
+              <Text className="text-lg font-semibold text-red-500">{t("logout")}</Text>
             </View>
           </Pressable>
         </View>
@@ -358,9 +330,7 @@ export default function SettingsScreen() {
 
       {/* 5. قسم المزيد */}
       <View className="px-5 mb-10">
-        <Text
-          className={`text-gray-400 px-2 font-bold mb-4 mr-2 dark:text-gray-300 ${isRTL ? "text-right" : "text-left"}`}
-        >
+        <Text className={`text-gray-400 px-2 font-bold mb-4 mr-2 dark:text-gray-300 ${isRTL ? "text-right" : "text-left"}`}>
           {t("more")}
         </Text>
         <View className="bg-white dark:bg-darkCard rounded-[35px] p-5 shadow-sm border border-gray-50 dark:border-darkCard">
@@ -368,15 +338,11 @@ export default function SettingsScreen() {
             onPress={() => router.push("../aboutScreen")}
             className={` items-center justify-between py-3 border-b border-gray-100 dark:border-gray-800 ${isRTL ? "flex-row-reverse" : "flex-row"}`}
           >
-            <View
-              className={`items-center gap-4 ${isRTL ? "flex-row-reverse" : "flex-row"}`}
-            >
+            <View className={`items-center gap-4 ${isRTL ? "flex-row-reverse" : "flex-row"}`}>
               <View className="bg-blue-50 dark:bg-darkCard p-2.5 rounded-2xl">
                 <AlertCircle size={22} color="#3B82F6" />
               </View>
-              <Text className="text-lg font-semibold text-gray-800 dark:text-darkText">
-                {t("title")}
-              </Text>
+              <Text className="text-lg font-semibold text-gray-800 dark:text-darkText">{t("title")}</Text>
             </View>
           </Pressable>
 
@@ -384,15 +350,11 @@ export default function SettingsScreen() {
             onPress={confirmDeleteFavorites}
             className={` items-center justify-between py-3 ${isRTL ? "flex-row-reverse" : "flex-row"}`}
           >
-            <View
-              className={`items-center gap-4 ${isRTL ? "flex-row-reverse" : "flex-row"}`}
-            >
+            <View className={`items-center gap-4 ${isRTL ? "flex-row-reverse" : "flex-row"}`}>
               <View className="bg-red-50 dark:bg-darkCard p-2.5 rounded-2xl">
                 <Trash size={22} color="#EF4444" />
               </View>
-              <Text className="text-lg font-semibold text-red-500">
-                {t("delete all favorites")}
-              </Text>
+              <Text className="text-lg font-semibold text-red-500">{t("delete all favorites")}</Text>
             </View>
           </Pressable>
         </View>

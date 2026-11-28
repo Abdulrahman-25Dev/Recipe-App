@@ -12,7 +12,9 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useTranslation } from "react-i18next";
 import { Shuffle, Filter, ChefHat } from "lucide-react-native";
 import i18n from "../../i18next/i18n";
-import { apiClient } from "../../src/api/client";
+// استبدلنا apiClient بـ Firebase
+import { db } from "../../src/api/firebase";
+import { collection, getDocs } from "firebase/firestore";
 import FilterBottomSheet, {
   RecipeFilters,
   CategoryOption,
@@ -95,10 +97,13 @@ export default function RandomRecipe() {
     const fetchRecipes = async () => {
       try {
         setLoading(true);
-        const response = await apiClient.get("/recipes");
-        const data =
-          response.data?.data || response.data?.recipes || response.data || [];
-        const list = Array.isArray(data) ? data : [];
+        // سحب الوصفات من Firebase
+        const querySnapshot = await getDocs(collection(db, "recipes"));
+        const list: any[] = [];
+        querySnapshot.forEach((doc) => {
+          list.push({ id: doc.id, ...doc.data() });
+        });
+        
         setRecipes(list);
         const chosen = pickRandomFrom(list, EMPTY_FILTERS, []);
         setRandomMeal(chosen);
@@ -113,22 +118,22 @@ export default function RandomRecipe() {
 
     const fetchCategories = async () => {
       try {
-        const response = await apiClient.get("/recipes/categories");
-        const data =
-          response.data?.data || response.data?.categories || response.data || [];
-        const list = Array.isArray(data) ? data : [];
-        const mapped: CategoryOption[] = list
-          .map((cat: any) => {
-            const name =
-              cat.category || cat.name || cat.strCategory || cat.title || "";
-            return {
-              key: name,
-              label: name,
-              labelAr: cat.categoryAr || cat.nameAr || name,
-            };
-          })
-          .filter((c: CategoryOption) => c.key && c.key.toLowerCase() !== "pork");
-        setCategories(mapped);
+        // بنجيب التصنيفات من نفس مصفوفة الوصفات عشان نوفر الاتصال
+        const querySnapshot = await getDocs(collection(db, "recipes"));
+        const uniqueCategories = new Map();
+        
+        querySnapshot.forEach((doc) => {
+          const data = doc.data();
+          const catName = data.category || "Other";
+          if (!uniqueCategories.has(catName) && catName.toLowerCase() !== "pork") {
+            uniqueCategories.set(catName, {
+              key: catName,
+              label: catName,
+              labelAr: data.categoryAr || catName,
+            });
+          }
+        });
+        setCategories(Array.from(uniqueCategories.values()));
       } catch (error) {
         console.error("Error fetching categories:", error);
         setCategories([]);
@@ -160,7 +165,8 @@ export default function RandomRecipe() {
   };
 
   const handlePressRecipe = () => {
-    const mealId = randomMeal?._id || randomMeal?.id || randomMeal?.idMeal;
+    // استخدم id الخاص بـ Firebase
+    const mealId = randomMeal?.id;
     if (mealId) {
       router.push(`/details/${mealId}`);
     }
@@ -211,7 +217,7 @@ export default function RandomRecipe() {
     <View className="flex-1 bg-background dark:bg-darkBackground px-4 pt-12">
       <Stack.Screen options={{ headerShown: false }} />
 
-      {/* Header: title + Filter button */}
+      {/* Header */}
       <View className="flex-row items-center justify-between mb-5">
         <View className="w-11" />
         <Text className="text-xl font-bold text-text dark:text-darkText">
@@ -283,7 +289,6 @@ export default function RandomRecipe() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: 20 }}
         >
-          {/* Random meal card */}
           <TouchableOpacity
             onPress={handlePressRecipe}
             activeOpacity={0.85}
@@ -325,7 +330,6 @@ export default function RandomRecipe() {
             </ImageBackground>
           </TouchableOpacity>
 
-          {/* Shuffle button */}
           <TouchableOpacity
             onPress={handleShuffle}
             activeOpacity={0.85}
@@ -339,7 +343,6 @@ export default function RandomRecipe() {
         </ScrollView>
       )}
 
-      {/* Filter BottomSheet */}
       <FilterBottomSheet
         isVisible={isFilterVisible}
         onClose={() => setFilterVisible(false)}

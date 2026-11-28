@@ -13,7 +13,8 @@ import { ChefHat } from "lucide-react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18next/i18n";
-import { apiClient } from "@/src/api/client";
+import { db } from "@/src/api/firebase";
+import { collection, getDocs } from "firebase/firestore";
 
 export default function CategoriesScreen() {
   const [categories, setCategories] = useState<any[]>([]);
@@ -29,20 +30,33 @@ export default function CategoriesScreen() {
   const fetchCategories = async () => {
     try {
       setLoading(true);
-      // استخدام المسار الصحيح المربوط بـ recipe.routes
-      const response = await apiClient.get("/recipes/categories");
+      // نقرأ الوصفات من Firebase عشان نستخرج منها التصنيفات
+      const querySnapshot = await getDocs(collection(db, "recipes"));
+      const uniqueCategories = new Map();
 
-      const data =
-        response.data?.data || response.data?.categories || response.data || [];
+      querySnapshot.forEach((doc) => {
+        const data = doc.data();
+        const catName = data.category || "Other";
+        const catNameAr = data.categoryAr || catName;
 
-      const filtered = Array.isArray(data)
-        ? data.filter((cat: any) => {
-            const name = cat.name || cat.strCategory || cat.title || "";
-            return name.toLowerCase() !== "pork";
-          })
-        : [];
+        // استبعاد وصفات الخنزير
+        if (catName.toLowerCase() === "pork") return;
 
-      setCategories(filtered);
+        if (!uniqueCategories.has(catName)) {
+          uniqueCategories.set(catName, {
+            name: catName,
+            nameAr: catNameAr,
+            image: data.image, 
+            mealCount: 0, 
+          });
+        }
+        
+        if (uniqueCategories.has(catName)) {
+          uniqueCategories.get(catName).mealCount += 1;
+        }
+      });
+
+      setCategories(Array.from(uniqueCategories.values()));
     } catch (error) {
       console.error("Error fetching categories:", error);
     } finally {
@@ -60,7 +74,6 @@ export default function CategoriesScreen() {
       ? item.nameAr || item.categoryAr || item.name || item.strCategory
       : item.name || item.strCategory || item.nameAr;
 
-    // فحص كافة الحقول المحتملة لرابط الصورة من MongoDB أو API
     const rawImage =
       item.image || item.imageUrl || item.strCategoryThumb || item.thumbUrl;
 
@@ -92,14 +105,12 @@ export default function CategoriesScreen() {
           imageStyle={{ resizeMode: "cover" }}
           onError={() => setImgError(true)}
         >
-          {/* Icon on top-left */}
           <View className="absolute top-3 left-3 z-10">
             <View className="bg-black/70 rounded-full w-9 h-9 items-center justify-center shadow-lg">
               <ChefHat size={20} color="#FD802E" />
             </View>
           </View>
 
-          {/* Dark gradient overlay */}
           <LinearGradient
             colors={["transparent", "rgba(0, 0, 0, 0.85)"]}
             start={{ x: 0, y: 0 }}
@@ -132,7 +143,6 @@ export default function CategoriesScreen() {
     <View className="flex-1 bg-background dark:bg-darkBackground">
       <Stack.Screen options={{ headerShown: false }} />
 
-      {/* Header */}
       <View className="items-center justify-center mt-10 px-4 py-4 bg-background dark:bg-darkBackground">
         <TouchableOpacity
           onPress={() => router.back()}
@@ -141,9 +151,7 @@ export default function CategoriesScreen() {
           {isRTL ? (
             <Ionicons name="arrow-forward" color="#FD802E" size={26} />
           ) : (
-            (
             <Ionicons name="arrow-back" color="#FD802E" size={26} />
-          )
           )}
         </TouchableOpacity>
         <Text className="text-2xl font-bold truncate text-center text-primary dark:text-darkPrimary">
@@ -151,7 +159,6 @@ export default function CategoriesScreen() {
         </Text>
       </View>
 
-      {/* Content */}
       {loading ? (
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" color="#FD802E" />
@@ -164,7 +171,7 @@ export default function CategoriesScreen() {
           data={categories}
           renderItem={({ item }) => <CategoryCard item={item} />}
           keyExtractor={(item, index) =>
-            item._id || item.idCategory || String(index)
+            item.name || item.idCategory || String(index)
           }
           numColumns={2}
           contentContainerStyle={{ paddingVertical: 8 }}

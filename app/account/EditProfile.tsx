@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -15,10 +15,12 @@ import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18next/i18n";
 import * as ImagePicker from "expo-image-picker";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ChevronLeft, ChevronRight, User2, Camera } from "lucide-react-native";
 import { useAlert } from "../../components/CustomAlert";
-import { updateProfileRemote, uploadProfileImageRemote } from "../../src/api/authService";
+// استبدلنا AsyncStorage و authService القديم بـ Firebase
+import { auth, db } from "../../src/api/firebase";
+import { doc, getDoc, updateDoc } from "firebase/firestore";
+import { updateProfile } from "firebase/auth";
 
 export default function EditProfileScreen() {
   const router = useRouter();
@@ -31,29 +33,25 @@ export default function EditProfileScreen() {
   const [profileImage, setProfileImage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // يمنع قراءة البيانات المحفوظة من إعادة ضبط الصورة التي اختارها المستخدم للتو
-  const didPickImageRef = useRef(false);
-  // الصورة الأصلية المحملة من التخزين لاكتشاف إن تغيّرت أثناء الجلسة
-  const originalProfileImageRef = useRef<string | null>(null);
-
+  // جلب البيانات من Firestore عند فتح الشاشة
   useEffect(() => {
-    AsyncStorage.getItem("userData")
-      .then((data) => {
-        if (data) {
-          const user = JSON.parse(data);
-          setUsername(user.name || "");
-          setBio(user.bio || t("welcome to your own kitchen"));
-          if (!didPickImageRef.current) {
-            originalProfileImageRef.current = user.profileImage || null;
-            setProfileImage(user.profileImage || null);
-          }
-        } else {
-          setBio(t("welcome to your own kitchen"));
+    const fetchUserData = async () => {
+      const user = auth.currentUser;
+      if (!user) return;
+
+      try {
+        const userDoc = await getDoc(doc(db, "users", user.uid));
+        if (userDoc.exists()) {
+          const data = userDoc.data();
+          setUsername(data.name || user.displayName || "");
+          setBio(data.bio || t("welcome to your own kitchen"));
+          setProfileImage(data.profileImage || null);
         }
-      })
-      .catch(() => {
-        setBio(t("welcome to your own kitchen"));
-      });
+      } catch (error) {
+        console.error("Error fetching user:", error);
+      }
+    };
+    fetchUserData();
   }, [t]);
 
   const pickImage = async () => {
@@ -65,8 +63,7 @@ export default function EditProfileScreen() {
         quality: 0.8,
       });
       if (!result.canceled && result.assets[0]?.uri) {
-        didPickImageRef.current = true;
-        setProfileImage(result.assets[0].uri);
+        setProfileImage(result.assets[0].uri); // سيتم حفظه محلياً مؤقتاً لحين حل مشكلة الرفع
       }
     } catch {
       alert(t("error"), t("photo pick failed"));
@@ -79,40 +76,31 @@ export default function EditProfileScreen() {
       return;
     }
 
+    const user = auth.currentUser;
+    if (!user) {
+      alert(t("error"), "يجب تسجيل الدخول أولاً");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      // 1. إذا كانت الصورة محلية (من منتقي الصور)، ارفعها للخادم أولاً
-      //    للحصول على رابط HTTP دائم بدلاً من مسار file:// الذي يختفي بمسح البيانات
-      let finalImageUrl: string | null = profileImage;
-      if (profileImage && !/^https?:\/\//i.test(profileImage)) {
-        finalImageUrl = await uploadProfileImageRemote(profileImage);
-      }
+      // 1. تحديث الاسم في Firebase Auth (عشان يظهر في أي مكان تاني)
+      await updateProfile(user, { displayName: username.trim() });
 
-      const updatedUser = {
+      // 2. تحديث البيانات في Firestore
+      const userDocRef = doc(db, "users", user.uid);
+      await updateDoc(userDocRef, {
         name: username.trim(),
         bio: bio.trim(),
-        profileImage: finalImageUrl,
-      };
+        // نترك الصورة كما هي حالياً، أو نحفظ المسار المحلي لو المستخدم غيرها
+        // عند حل مشكلة الرفع، سنستبدل هذا برابط Firebase Storage
+        profileImage: profileImage, 
+      });
 
-      // 2. تحديث الخادم وحفظ الرابط الدائم محلياً من استجابة الخادم
-      const savedUser = await updateProfileRemote(updatedUser);
-      const raw = await AsyncStorage.getItem("userData");
-      const user = raw ? JSON.parse(raw) : {};
-      await AsyncStorage.setItem(
-        "userData",
-        JSON.stringify({ ...user, ...updatedUser, ...(savedUser || {}) }),
-      );
-
-      alert(
-        t("edit profile"),
-        profileImage !== originalProfileImageRef.current
-          ? t("profile image updated")
-          : t("profile updated"),
-      );
+      alert(t("edit profile"), t("profile updated"));
       router.back();
     } catch (error: any) {
-      alert(t("error"), error?.message || "");
-      router.back();
+      alert(t("error"), error?.message || "حدث خطأ أثناء الحفظ");
     } finally {
       setIsSubmitting(false);
     }

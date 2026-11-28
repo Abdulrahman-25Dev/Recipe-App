@@ -11,7 +11,9 @@ import { useRouter, useLocalSearchParams, Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import i18n from "@/i18next/i18n";
-import { apiClient } from "@/src/api/client";
+// استبدلنا apiClient بـ Firebase
+import { db } from "@/src/api/firebase";
+import { collection, query, where, getDocs } from "firebase/firestore";
 
 const DEFAULT_MEAL_IMAGE =
   "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500&q=80";
@@ -27,20 +29,25 @@ export default function CategoryMealsScreen() {
 
   useEffect(() => {
     const fetchMeals = async () => {
+      if (!categoryName) return;
+
       try {
         setLoading(true);
-        // الطلب من الباك إند عبر المسار المخصص للوجبات حسب التصنيف
-        const response = await apiClient.get(
-          `/recipes/category/${encodeURIComponent(categoryName)}`,
-        );
+        // 1. نبحث في Firebase عن الوصفات اللي تصنيفها يطابق التصنيف المطلوب
+        const recipesRef = collection(db, "recipes");
+        const q = query(recipesRef, where("category", "==", categoryName));
+        const querySnapshot = await getDocs(q);
 
-        const data =
-          response.data?.data || response.data?.recipes || response.data || [];
+        const data: any[] = [];
+        querySnapshot.forEach((doc) => {
+          data.push({ id: doc.id, ...doc.data() });
+        });
 
-        setMeals(Array.isArray(data) ? data : []);
+        setMeals(data);
 
-        const first = Array.isArray(data) ? data[0] : null;
-        setCategoryAr(first?.categoryAr || first?.strCategory || "");
+        // 2. نستخرج الاسم العربي من أول وصفة (عشان نعرضه في الهيدر)
+        const first = data.length > 0 ? data[0] : null;
+        setCategoryAr(first?.categoryAr || "");
       } catch (error) {
         console.error("Error fetching category meals:", error);
       } finally {
@@ -48,20 +55,16 @@ export default function CategoryMealsScreen() {
       }
     };
 
-    if (categoryName) {
-      fetchMeals();
-    }
+    fetchMeals();
   }, [categoryName]);
 
   const MealCard = ({ item }: { item: any }) => {
     const [imgError, setImgError] = useState(false);
 
-    // استخراج اسم الوجبة بناءً على اللغة المحددة
     const mealTitle = isRTL
       ? item.titleAr || item.title || item.strMeal
       : item.title || item.strMeal || item.titleAr;
 
-    // استخراج رابط الصورة مع التأكد من وجوده
     const rawImage =
       item.image || item.imageUrl || item.thumbUrl || item.strMealThumb;
 
@@ -73,7 +76,8 @@ export default function CategoryMealsScreen() {
         ? rawImage
         : DEFAULT_MEAL_IMAGE;
 
-    const mealId = item._id || item.idMeal || item.id;
+    // بنجيب الـ ID من Firebase (اللي هو doc.id)
+    const mealId = item.id || item._id || item.idMeal;
 
     return (
       <TouchableOpacity
@@ -124,14 +128,11 @@ export default function CategoryMealsScreen() {
           onPress={() => router.back()}
           className={`absolute ${isRTL ? "right-4" : "left-4"} p-2 rounded-full bg-black`}
         >
-          {
-          isRTL ? (
+          {isRTL ? (
             <Ionicons name="arrow-forward" size={24} color="#FD802E" />
           ) : (
             <Ionicons name="arrow-back" size={24} color="#FD802E" />
-          )
-        }
-          
+          )}
         </TouchableOpacity>
         <Text
           className={`text-2xl font-bold truncate text-center text-primary dark:text-darkPrimary`}
@@ -153,7 +154,7 @@ export default function CategoryMealsScreen() {
           data={meals}
           renderItem={({ item }) => <MealCard item={item} />}
           keyExtractor={(item, index) =>
-            item._id || item.idMeal || String(index)
+            item.id || item._id || String(index)
           }
           numColumns={2}
           contentContainerStyle={{ paddingVertical: 8 }}
