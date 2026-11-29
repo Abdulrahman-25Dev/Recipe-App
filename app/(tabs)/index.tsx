@@ -1,5 +1,4 @@
-import { onAuthStateChanged } from "firebase/auth";
-import { auth } from "../../src/api/firebase"; // تأكد من المسار
+import { useEffect, useRef, useState, useCallback } from "react";
 import {
   Text,
   View,
@@ -11,29 +10,50 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { FlashList } from "@shopify/flash-list";
-import { useEffect, useState } from "react";
 import { Redirect, router } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { useTranslation } from "react-i18next";
-import { getMealsByCategory } from "../../src/api/meal";
+import { onAuthStateChanged } from "firebase/auth";
+import {
+  collection,
+  getDocs,
+  limit,
+  query,
+  startAfter,
+  where,
+  type DocumentData,
+  type QueryDocumentSnapshot,
+} from "firebase/firestore";
+import { Coffee, Salad, UtensilsCrossed } from "lucide-react-native";
+
+import { auth, db } from "../../src/api/firebase";
 import RecipeSkeleton from "../../components/RecipeSkeleton";
 import {
   getLocalizedMealName,
   useAppLanguage,
 } from "../../src/utils/localizedMeal";
-import { Coffee, Salad, UtensilsCrossed } from "lucide-react-native";
 
-// تحديث الواجهة لتناسب قاعدة البيانات الخاصة بك
+const PAGE_SIZE = 20;
+const PLACEHOLDER_IMAGE =
+  "https://images.unsplash.com/photo-1498837167922-ddd27525d352?w=500&q=80";
+
 type Meal = {
-  _id: string;
-  name:
+  id?: string;
+  _id?: string;
+  idMeal?: string;
+  name?:
     | {
         en: string;
         ar: string;
       }
     | string;
+  title?: string;
+  titleAr?: string;
+  image?: string;
+  imageUrl?: string;
   thumbUrl?: string;
-  strMealThumb?: string; // للحفاظ على التوافق مع أي بيانات قديمة
+  strMealThumb?: string;
+  thumbnail?: string;
   category?: string;
 };
 
@@ -43,6 +63,8 @@ const CATEGORY_LABEL_KEYS: Record<string, string> = {
   Beef: "beef",
   Lamb: "lamb",
 };
+
+const CATEGORIES = ["Chicken", "Seafood", "Beef", "Lamb"];
 
 const getGreetingKey = () => {
   const hour = new Date().getHours();
@@ -57,51 +79,128 @@ export default function Index() {
 
   const [meals, setMeals] = useState<Meal[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [hasMore, setHasMore] = useState<boolean>(false);
   const [activeCategory, setActiveCategory] = useState("Chicken");
 
-  const categories = ["Chicken", "Seafood", "Beef", "Lamb"];
-
-  // داخل المكون Index:
   const [authChecked, setAuthChecked] = useState(false);
   const [isAuthed, setIsAuthed] = useState(false);
 
+  const lastDocRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const requestIdRef = useRef(0);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
-      console.log(
-        "🔥 حالة المستخدم في Firebase:",
-        user ? user.email : "لا يوجد مستخدم"
-      );
       setIsAuthed(!!user);
       setAuthChecked(true);
     });
     return unsubscribe;
   }, []);
 
+  const fetchCategoryPage = useCallback(
+    async (category: string, cursor: QueryDocumentSnapshot<DocumentData> | null) => {
+      const recipesRef = collection(db, "recipes");
+      const baseConstraints = [where("category", "==", category)];
+      const q = cursor
+        ? query(
+            recipesRef,
+            ...baseConstraints,
+            startAfter(cursor),
+            limit(PAGE_SIZE)
+          )
+        : query(recipesRef, ...baseConstraints, limit(PAGE_SIZE));
+
+      const snapshot = await getDocs(q);
+      const nextItems: Meal[] = snapshot.docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...(docSnap.data() as Meal),
+      }));
+      const nextLastDoc =
+        snapshot.docs.length > 0
+          ? snapshot.docs[snapshot.docs.length - 1]
+          : null;
+
+      return {
+        items: nextItems,
+        lastDoc: nextLastDoc,
+        canLoadMore: snapshot.docs.length === PAGE_SIZE,
+      };
+    },
+    []
+  );
+
   useEffect(() => {
+    if (!authChecked || !isAuthed) return;
+
+    const currentRequestId = ++requestIdRef.current;
     let isMounted = true;
 
-    const fetchMealsByCategory = async () => {
+    const loadInitialMeals = async () => {
       try {
         setLoading(true);
-        // طلب البيانات من الباك إند المترجم بدلاً من API الخارجي
-        const meals = await getMealsByCategory(activeCategory);
-        if (isMounted) {
-          setMeals(Array.isArray(meals) ? meals : []);
-        }
+        setHasMore(false);
+        lastDocRef.current = null;
+
+        const { items, lastDoc, canLoadMore } = await fetchCategoryPage(
+          activeCategory,
+          null
+        );
+        if (!isMounted || currentRequestId !== requestIdRef.current) return;
+
+        setMeals(items);
+        lastDocRef.current = lastDoc;
+        setHasMore(canLoadMore);
       } catch (error) {
         console.error("Error fetching meals:", error);
-        if (isMounted) setMeals([]);
+        if (isMounted && currentRequestId === requestIdRef.current) {
+          setMeals([]);
+          setHasMore(false);
+        }
       } finally {
-        if (isMounted) setLoading(false);
+        if (isMounted && currentRequestId === requestIdRef.current) {
+          setLoading(false);
+        }
       }
     };
 
-    fetchMealsByCategory();
+    void loadInitialMeals();
 
     return () => {
       isMounted = false;
     };
-  }, [activeCategory]);
+  }, [activeCategory, authChecked, isAuthed, fetchCategoryPage]);
+
+  const handleLoadMore = async () => {
+    if (!hasMore || loadingMore || !lastDocRef.current) return;
+
+    const currentRequestId = requestIdRef.current;
+    try {
+      setLoadingMore(true);
+      const { items, lastDoc, canLoadMore } = await fetchCategoryPage(
+        activeCategory,
+        lastDocRef.current
+      );
+      if (currentRequestId !== requestIdRef.current) return;
+
+      setMeals((prev) => {
+        const seenIds = new Set(
+          prev.map((m, idx) => String(m.id || m._id || m.idMeal || idx))
+        );
+        const uniqueIncoming = items.filter(
+          (m, idx) => !seenIds.has(String(m.id || m._id || m.idMeal || idx))
+        );
+        return [...prev, ...uniqueIncoming];
+      });
+      lastDocRef.current = lastDoc ?? lastDocRef.current;
+      setHasMore(canLoadMore);
+    } catch (error) {
+      console.error("Error loading more meals:", error);
+    } finally {
+      if (currentRequestId === requestIdRef.current) {
+        setLoadingMore(false);
+      }
+    }
+  };
 
   if (!authChecked) {
     return (
@@ -114,6 +213,8 @@ export default function Index() {
   if (!isAuthed) {
     return <Redirect href="/Auth/Login" />;
   }
+
+  const greetingKey = getGreetingKey();
 
   return (
     <SafeAreaView
@@ -135,12 +236,12 @@ export default function Index() {
               textAlign: isRTL ? "right" : "left",
             }}
           >
-            {t(getGreetingKey())}
+            {t(greetingKey)}
           </Text>
         </View>
-        {getGreetingKey() === "greeting morning" ? (
+        {greetingKey === "greeting morning" ? (
           <Coffee color="#FD802E" size={24} />
-        ) : getGreetingKey() === "greeting afternoon" ? (
+        ) : greetingKey === "greeting afternoon" ? (
           <Salad color="#FD802E" size={24} />
         ) : (
           <UtensilsCrossed color="#FD802E" size={24} />
@@ -153,11 +254,7 @@ export default function Index() {
           isRTL ? "flex-row" : "flex-row-reverse"
         }`}
       >
-        <Pressable
-          onPress={() => {
-            router.push("/categories/cats");
-          }}
-        >
+        <Pressable onPress={() => router.push("/categories/cats")}>
           <Text className="text-primary text-md font-semibold dark:text-darkPrimary">
             {t("show all")}
           </Text>
@@ -175,7 +272,7 @@ export default function Index() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingRight: 20 }}
         >
-          {categories.map((cat) => (
+          {CATEGORIES.map((cat) => (
             <Pressable
               key={cat}
               onPress={() => setActiveCategory(cat)}
@@ -216,12 +313,10 @@ export default function Index() {
             masonry
             contentContainerStyle={{ paddingVertical: 8, paddingBottom: 100 }}
             showsVerticalScrollIndicator={false}
-            keyExtractor={(item) => item._id || (item as any).idMeal}
-            renderItem={({ item, index }: { item: any; index: number }) => {
-              // رابط صورة افتراضية تعمل دائماً في حال عدم وجود صورة
-              const PLACEHOLDER_IMAGE =
-                "https://images.unsplash.com/photo-1498837167922-ddd27525d352?w=500&q=80";
-
+            keyExtractor={(item, index) =>
+              String(item.id || item._id || item.idMeal || index)
+            }
+            renderItem={({ item, index }: { item: Meal; index: number }) => {
               const imageUrl =
                 item.image ||
                 item.imageUrl ||
@@ -230,13 +325,8 @@ export default function Index() {
                 item.thumbnail ||
                 PLACEHOLDER_IMAGE;
 
-              // الاسم المترجم حسب لغة التطبيق الحالية مع آلية استرجاع تلقائية
               const mealName = getLocalizedMealName(item, language);
-
-              // 3. استخراج الـ ID
-              const mealId = item._id || item.id || item.idMeal;
-
-              // ارتفاع تجريبي متناوب لإبراز شكل الـ masonry
+              const mealId = item.id || item._id || item.idMeal;
               const cardHeight = index % 2 === 0 ? 225 : 185;
 
               return (
@@ -268,6 +358,30 @@ export default function Index() {
                 </TouchableOpacity>
               );
             }}
+            ListFooterComponent={
+              hasMore ? (
+                <View className="items-center mt-4 mb-6">
+                  <TouchableOpacity
+                    onPress={() => void handleLoadMore()}
+                    disabled={loadingMore}
+                    activeOpacity={0.8}
+                    className="px-6 py-3 rounded-full bg-primary dark:bg-darkPrimary min-w-[150px] items-center justify-center"
+                  >
+                    {loadingMore ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text className="text-white dark:text-black font-bold text-sm">
+                        {t("load more") === "load more"
+                          ? isRTL
+                            ? "عرض المزيد"
+                            : "Load More"
+                          : t("load more")}
+                      </Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              ) : null
+            }
           />
         </View>
       )}

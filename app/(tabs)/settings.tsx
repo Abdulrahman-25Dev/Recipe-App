@@ -24,6 +24,7 @@ import {
   LogOut,
   CircleUserRound,
   Lock,
+  Coffee,
 } from "lucide-react-native";
 
 export default function SettingsScreen() {
@@ -126,6 +127,15 @@ export default function SettingsScreen() {
         },
       },
     ]);
+  };
+
+  const handleBuyCoffee = () => {
+    alert(
+      isRTL ? "دعم المطور" : "Support Developer",
+      isRTL
+        ? "شكراً لدعمك! خيار شراء القهوة للمطور سيتوفر قريباً."
+        : "Thanks for your support! Buying the developer a coffee will be available soon."
+    );
   };
 
   const favoritesCount = favorites.length;
@@ -348,6 +358,26 @@ export default function SettingsScreen() {
                   <AlertCircle size={22} color="#3B82F6" />
                 </View>
                 <Text className="text-lg font-semibold text-gray-800 dark:text-darkText">{t("title")}</Text>
+              </View>
+            </Pressable>
+
+            <Pressable
+              onPress={handleBuyCoffee}
+              className={`items-center justify-between py-3 border-b border-gray-100 dark:border-gray-800 ${
+                isRTL ? "flex-row-reverse" : "flex-row"
+              }`}
+            >
+              <View
+                className={`items-center gap-4 ${
+                  isRTL ? "flex-row-reverse" : "flex-row"
+                }`}
+              >
+                <View className="bg-amber-500/10 dark:bg-amber-500/20 p-2.5 rounded-2xl">
+                  <Coffee size={22} color="#D97706" />
+                </View>
+                <Text className="text-lg font-semibold text-gray-800 dark:text-darkText">
+                  {isRTL ? "اشتر قهوة للمطور" : "Buy me a coffee"}
+                </Text>
               </View>
             </Pressable>
 

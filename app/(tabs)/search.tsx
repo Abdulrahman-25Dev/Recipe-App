@@ -7,7 +7,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { FlashList } from "@shopify/flash-list";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Feather, Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
@@ -24,7 +24,6 @@ import {
 } from "../../src/utils/localizedMeal";
 import SearchSkeleton from "../../components/SearchSkeleton";
 
-// استبدلنا apiClient بـ Firebase
 import { db } from "../../src/api/firebase";
 import { collection, getDocs } from "firebase/firestore";
 
@@ -32,6 +31,51 @@ const EMPTY_FILTERS: RecipeFilters = {
   calorie: null,
   category: null,
   ingredients: null,
+};
+
+const PLACEHOLDER_IMAGE =
+  "https://images.unsplash.com/photo-1498837167922-ddd27525d352?w=500&q=80";
+
+const filterRecipesLocally = (
+  recipes: any[],
+  searchText: string,
+  activeFilters: RecipeFilters
+) => {
+  const q = searchText.trim().toLowerCase();
+
+  return recipes.filter((recipe) => {
+    if (q) {
+      const title = (recipe.title || "").toLowerCase();
+      const titleAr = (recipe.titleAr || "").toLowerCase();
+      if (!title.includes(q) && !titleAr.includes(q)) {
+        return false;
+      }
+    }
+
+    if (activeFilters.category && recipe.category !== activeFilters.category) {
+      return false;
+    }
+
+    if (activeFilters.calorie) {
+      const cat = recipe.calorieCategory || recipe.calorieCategoryAr;
+      if (cat !== activeFilters.calorie) {
+        return false;
+      }
+    }
+
+    if (activeFilters.ingredients) {
+      const count =
+        recipe.ingredients?.length ?? recipe.ingredientsAr?.length ?? 0;
+      if (activeFilters.ingredients === "0-5" && count > 5) return false;
+      if (activeFilters.ingredients === "6-10" && (count < 6 || count > 10))
+        return false;
+      if (activeFilters.ingredients === "11-15" && (count < 11 || count > 15))
+        return false;
+      if (activeFilters.ingredients === "16+" && count < 16) return false;
+    }
+
+    return true;
+  });
 };
 
 export default function Search() {
@@ -44,21 +88,58 @@ export default function Search() {
   const [isFilterVisible, setFilterVisible] = useState(false);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
 
+  const allRecipesRef = useRef<any[] | null>(null);
+  const inFlightFetchRef = useRef<Promise<any[]> | null>(null);
+  const requestIdRef = useRef(0);
+
   const isArabic = i18n.language === "ar";
 
-  // 1. جلب التصنيفات من Firebase (للفلتر)
-  useEffect(() => {
-    const fetchCategories = async () => {
-      try {
-        const querySnapshot = await getDocs(collection(db, "recipes"));
-        const uniqueCategories = new Map();
+  const ensureRecipesLoaded = useCallback(async (): Promise<any[]> => {
+    if (allRecipesRef.current) {
+      return allRecipesRef.current;
+    }
 
-        querySnapshot.forEach((doc) => {
-          const data = doc.data();
+    if (inFlightFetchRef.current) {
+      return inFlightFetchRef.current;
+    }
+
+    const promise = (async () => {
+      const querySnapshot = await getDocs(collection(db, "recipes"));
+      const loaded: any[] = [];
+      querySnapshot.forEach((doc) => {
+        loaded.push({ id: doc.id, ...doc.data() });
+      });
+      allRecipesRef.current = loaded;
+      return loaded;
+    })();
+
+    inFlightFetchRef.current = promise;
+
+    try {
+      return await promise;
+    } finally {
+      inFlightFetchRef.current = null;
+    }
+  }, []);
+
+  // 1. جلب الوصفات مرة واحدة لاستخراج التصنيفات وتجهيز الكاش المحلي
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadInitialData = async () => {
+      try {
+        const allRecipes = await ensureRecipesLoaded();
+        if (!isMounted) return;
+
+        const uniqueCategories = new Map<string, CategoryOption>();
+        allRecipes.forEach((data) => {
           const catName = data.category || "Other";
           const catNameAr = data.categoryAr || catName;
 
-          if (!uniqueCategories.has(catName) && catName.toLowerCase() !== "pork") {
+          if (
+            !uniqueCategories.has(catName) &&
+            catName.toLowerCase() !== "pork"
+          ) {
             uniqueCategories.set(catName, {
               key: catName,
               label: catName,
@@ -66,100 +147,72 @@ export default function Search() {
             });
           }
         });
+
         setCategories(Array.from(uniqueCategories.values()));
       } catch (error) {
         console.error("Error fetching categories:", error);
-        setCategories([]);
-      }
-    };
-    fetchCategories();
-  }, []);
-
-  // 2. البحث والفلترة من Firebase
-  useEffect(() => {
-    const hasActiveFilters =
-      filters.calorie !== null ||
-      filters.category !== null ||
-      filters.ingredients !== null;
-
-    const fetchMeals = async () => {
-      if (!query.trim() && !hasActiveFilters) {
-        setResults([]);
-        return;
-      }
-
-      setLoading(true);
-      try {
-        const querySnapshot = await getDocs(collection(db, "recipes"));
-        let allRecipes: any[] = [];
-        querySnapshot.forEach((doc) => {
-          allRecipes.push({ id: doc.id, ...doc.data() });
-        });
-
-        // فلترة النتائج محلياً
-        const filteredResults = allRecipes.filter((recipe) => {
-          let match = true;
-
-          // فلترة النص (تدور في الاسم بالعربي والإنجليزي)
-          if (query.trim()) {
-            const q = query.toLowerCase();
-            const title = (recipe.title || "").toLowerCase();
-            const titleAr = (recipe.titleAr || "").toLowerCase();
-            if (!title.includes(q) && !titleAr.includes(q)) {
-              match = false;
-            }
-          }
-
-          // فلترة التصنيف
-          if (filters.category && recipe.category !== filters.category) {
-            match = false;
-          }
-
-          // فلترة السعرات
-          if (filters.calorie) {
-            const cat = recipe.calorieCategory || recipe.calorieCategoryAr;
-            if (cat !== filters.calorie) match = false;
-          }
-
-          // فلترة عدد المكونات
-          if (filters.ingredients) {
-            const count =
-              recipe.ingredients?.length ?? recipe.ingredientsAr?.length ?? 0;
-            if (filters.ingredients === "0-5" && count > 5) match = false;
-            if (filters.ingredients === "6-10" && (count < 6 || count > 10))
-              match = false;
-            if (filters.ingredients === "11-15" && (count < 11 || count > 15))
-              match = false;
-            if (filters.ingredients === "16+" && count < 16) match = false;
-          }
-
-          return match;
-        });
-
-        setResults(filteredResults);
-      } catch (err) {
-        console.log("خطأ أثناء جلب الوصفات:", err);
-        setResults([]);
-      } finally {
-        setLoading(false);
+        if (isMounted) setCategories([]);
       }
     };
 
-    const delay = setTimeout(() => {
-      fetchMeals();
-    }, 400); // تأخير بسيط عشان ما يبحثش مع كل حرف
+    void loadInitialData();
 
-    return () => clearTimeout(delay);
-  }, [query, filters]);
+    return () => {
+      isMounted = false;
+    };
+  }, [ensureRecipesLoaded]);
 
   const hasActiveFilters =
     filters.calorie !== null ||
     filters.category !== null ||
     filters.ingredients !== null;
 
+  // 2. البحث والفلترة على الكاش المحلي بدون تكرار قراءة Firestore مع كل بحث
+  useEffect(() => {
+    const currentRequestId = ++requestIdRef.current;
+
+    if (!query.trim() && !hasActiveFilters) {
+      setLoading(false);
+      setResults([]);
+      return;
+    }
+
+    const delay = setTimeout(() => {
+      void (async () => {
+        const hasCache = allRecipesRef.current !== null;
+        if (!hasCache) {
+          setLoading(true);
+        }
+
+        try {
+          const sourceRecipes = await ensureRecipesLoaded();
+          if (currentRequestId !== requestIdRef.current) return;
+
+          const filteredResults = filterRecipesLocally(
+            sourceRecipes,
+            query,
+            filters
+          );
+          setResults(filteredResults);
+        } catch (err) {
+          console.log("خطأ أثناء جلب الوصفات:", err);
+          if (currentRequestId === requestIdRef.current) {
+            setResults([]);
+          }
+        } finally {
+          if (currentRequestId === requestIdRef.current) {
+            setLoading(false);
+          }
+        }
+      })();
+    }, 300);
+
+    return () => clearTimeout(delay);
+  }, [query, filters, hasActiveFilters, ensureRecipesLoaded]);
+
   const activeFiltersCount = hasActiveFilters
     ? [filters.calorie, filters.category, filters.ingredients].filter(
-        (f) => f !== null,
+        (f) => f !== null
       ).length
     : 0;
 
@@ -237,7 +290,7 @@ export default function Search() {
                         ? "6 - 10"
                         : filters.ingredients === "11-15"
                           ? "11 - 15"
-                          : "16+",
+                          : "16+"
                   )
                 : null,
             ]
@@ -323,9 +376,13 @@ export default function Search() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 100 }}
         renderItem={({ item, index }) => {
-          const id = item.id; // معرف Firebase
+          const id = item.id;
           const title = getLocalizedMealName(item, language);
-          const image = item.image || item.imageUrl || item.strMealThumb;
+          const image =
+            item.image ||
+            item.imageUrl ||
+            item.strMealThumb ||
+            PLACEHOLDER_IMAGE;
           const area =
             item.countryAr || item.country || item.strArea || "الشيف";
           const categoryLabel = isArabic ? item.categoryAr : item.category;

@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef, useCallback } from "react";
 import {
   View,
   TouchableOpacity,
   ImageBackground,
   Text,
+  ActivityIndicator,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { FlashList } from "@shopify/flash-list";
@@ -13,51 +14,147 @@ import { LinearGradient } from "expo-linear-gradient";
 import i18n from "@/i18next/i18n";
 // استبدلنا apiClient بـ Firebase
 import { db } from "@/src/api/firebase";
-import { collection, query, where, getDocs } from "firebase/firestore";
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  limit,
+  startAfter,
+  type DocumentData,
+  type QueryDocumentSnapshot,
+} from "firebase/firestore";
 import RecipeSkeleton from "../../components/RecipeSkeleton";
 
+const PAGE_SIZE = 20;
 const DEFAULT_MEAL_IMAGE =
   "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500&q=80";
 
 export default function CategoryMealsScreen() {
   const [meals, setMeals] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [categoryAr, setCategoryAr] = useState("");
   const router = useRouter();
   const params = useLocalSearchParams();
   const categoryName = params.catId as string;
   const isRTL = i18n.language === "ar";
 
-  useEffect(() => {
-    const fetchMeals = async () => {
-      if (!categoryName) return;
+  const lastDocRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const requestIdRef = useRef(0);
 
+  const fetchCategoryPage = useCallback(
+    async (
+      category: string,
+      cursor: QueryDocumentSnapshot<DocumentData> | null
+    ) => {
+      const recipesRef = collection(db, "recipes");
+      const baseConstraints = [where("category", "==", category)];
+      const q = cursor
+        ? query(
+            recipesRef,
+            ...baseConstraints,
+            startAfter(cursor),
+            limit(PAGE_SIZE)
+          )
+        : query(recipesRef, ...baseConstraints, limit(PAGE_SIZE));
+
+      const snapshot = await getDocs(q);
+      const data: any[] = snapshot.docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...docSnap.data(),
+      }));
+      const nextLastDoc =
+        snapshot.docs.length > 0
+          ? snapshot.docs[snapshot.docs.length - 1]
+          : null;
+
+      return {
+        data,
+        lastDoc: nextLastDoc,
+        canLoadMore: snapshot.docs.length === PAGE_SIZE,
+      };
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!categoryName) return;
+
+    const currentRequestId = ++requestIdRef.current;
+    let isMounted = true;
+
+    const fetchMeals = async () => {
       try {
         setLoading(true);
-        // 1. نبحث في Firebase عن الوصفات اللي تصنيفها يطابق التصنيف المطلوب
-        const recipesRef = collection(db, "recipes");
-        const q = query(recipesRef, where("category", "==", categoryName));
-        const querySnapshot = await getDocs(q);
+        setHasMore(false);
+        lastDocRef.current = null;
+        setCategoryAr("");
 
-        const data: any[] = [];
-        querySnapshot.forEach((doc) => {
-          data.push({ id: doc.id, ...doc.data() });
-        });
+        const { data, lastDoc, canLoadMore } = await fetchCategoryPage(
+          categoryName,
+          null
+        );
+        if (!isMounted || currentRequestId !== requestIdRef.current) return;
 
         setMeals(data);
+        lastDocRef.current = lastDoc;
+        setHasMore(canLoadMore);
 
-        // 2. نستخرج الاسم العربي من أول وصفة (عشان نعرضه في الهيدر)
         const first = data.length > 0 ? data[0] : null;
         setCategoryAr(first?.categoryAr || "");
       } catch (error) {
         console.error("Error fetching category meals:", error);
+        if (isMounted && currentRequestId === requestIdRef.current) {
+          setMeals([]);
+          setHasMore(false);
+        }
       } finally {
-        setLoading(false);
+        if (isMounted && currentRequestId === requestIdRef.current) {
+          setLoading(false);
+        }
       }
     };
 
-    fetchMeals();
-  }, [categoryName]);
+    void fetchMeals();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [categoryName, fetchCategoryPage]);
+
+  const handleLoadMore = async () => {
+    if (!hasMore || loadingMore || !lastDocRef.current || !categoryName) return;
+
+    const currentRequestId = requestIdRef.current;
+    try {
+      setLoadingMore(true);
+      const { data, lastDoc, canLoadMore } = await fetchCategoryPage(
+        categoryName,
+        lastDocRef.current
+      );
+      if (currentRequestId !== requestIdRef.current) return;
+
+      setMeals((prev) => {
+        const seenIds = new Set(
+          prev.map((m, idx) => String(m.id || m._id || m.idMeal || idx))
+        );
+        const uniqueIncoming = data.filter(
+          (m, idx) => !seenIds.has(String(m.id || m._id || m.idMeal || idx))
+        );
+        return [...prev, ...uniqueIncoming];
+      });
+      lastDocRef.current = lastDoc ?? lastDocRef.current;
+      setHasMore(canLoadMore);
+    } catch (error) {
+      console.error("Error loading more category meals:", error);
+    } finally {
+      if (currentRequestId === requestIdRef.current) {
+        setLoadingMore(false);
+      }
+    }
+  };
 
   const MealCard = ({ item, index }: { item: any; index: number }) => {
     const [imgError, setImgError] = useState(false);
@@ -77,7 +174,6 @@ export default function CategoryMealsScreen() {
         ? rawImage
         : DEFAULT_MEAL_IMAGE;
 
-    // بنجيب الـ ID من Firebase (اللي هو doc.id)
     const mealId = item.id || item._id || item.idMeal;
     const cardHeight = index % 2 === 0 ? 195 : 165;
 
@@ -138,9 +234,7 @@ export default function CategoryMealsScreen() {
             <Ionicons name="arrow-back" size={24} color="#FD802E" />
           )}
         </TouchableOpacity>
-        <Text
-          className="text-2xl font-bold truncate text-center text-primary dark:text-darkPrimary"
-        >
+        <Text className="text-2xl font-bold truncate text-center text-primary dark:text-darkPrimary">
           {isRTL ? categoryAr || categoryName : categoryName}
         </Text>
       </View>
@@ -157,8 +251,28 @@ export default function CategoryMealsScreen() {
           }
           numColumns={2}
           masonry
-          contentContainerStyle={{ paddingVertical: 8 }}
+          contentContainerStyle={{ paddingVertical: 8, paddingBottom: 32 }}
           showsVerticalScrollIndicator={false}
+          ListFooterComponent={
+            hasMore ? (
+              <View className="items-center mt-4 mb-6">
+                <TouchableOpacity
+                  onPress={() => void handleLoadMore()}
+                  disabled={loadingMore}
+                  activeOpacity={0.8}
+                  className="px-6 py-3 rounded-full bg-primary dark:bg-darkPrimary min-w-[150px] items-center justify-center"
+                >
+                  {loadingMore ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text className="text-white dark:text-black font-bold text-sm">
+                      {isRTL ? "عرض المزيد" : "Load More"}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            ) : null
+          }
         />
       ) : (
         <View className="flex-1 items-center justify-center px-6">
