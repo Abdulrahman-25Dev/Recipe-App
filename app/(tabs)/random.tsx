@@ -6,6 +6,7 @@ import {
   ImageBackground,
   ScrollView,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { LinearGradient } from "expo-linear-gradient";
@@ -103,7 +104,7 @@ export default function RandomRecipe() {
         querySnapshot.forEach((doc) => {
           list.push({ id: doc.id, ...doc.data() });
         });
-        
+
         setRecipes(list);
         const chosen = pickRandomFrom(list, EMPTY_FILTERS, []);
         setRandomMeal(chosen);
@@ -121,7 +122,7 @@ export default function RandomRecipe() {
         // بنجيب التصنيفات من نفس مصفوفة الوصفات عشان نوفر الاتصال
         const querySnapshot = await getDocs(collection(db, "recipes"));
         const uniqueCategories = new Map();
-        
+
         querySnapshot.forEach((doc) => {
           const data = doc.data();
           const catName = data.category || "Other";
@@ -214,7 +215,10 @@ export default function RandomRecipe() {
     0;
 
   return (
-    <View className="flex-1 bg-background dark:bg-darkBackground px-4 pt-12">
+    <SafeAreaView
+      edges={["top"]}
+      className="flex-1 bg-background dark:bg-darkBackground px-4 pt-2"
+    >
       <Stack.Screen options={{ headerShown: false }} />
 
       {/* Header */}
@@ -350,6 +354,6 @@ export default function RandomRecipe() {
         currentFilters={filters}
         categories={categories}
       />
-    </View>
+    </SafeAreaView>
   );
 }

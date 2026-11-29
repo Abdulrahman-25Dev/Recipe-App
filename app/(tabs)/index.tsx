@@ -9,6 +9,7 @@ import {
   ImageBackground,
   TouchableOpacity,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { FlashList } from "@shopify/flash-list";
 import { useEffect, useState } from "react";
 import { Redirect, router } from "expo-router";
@@ -60,19 +61,22 @@ export default function Index() {
 
   const categories = ["Chicken", "Seafood", "Beef", "Lamb"];
 
-
   // داخل المكون Index:
   const [authChecked, setAuthChecked] = useState(false);
   const [isAuthed, setIsAuthed] = useState(false);
 
-    useEffect(() => {
+  useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
-      console.log("🔥 حالة المستخدم في Firebase:", user ? user.email : "لا يوجد مستخدم");
+      console.log(
+        "🔥 حالة المستخدم في Firebase:",
+        user ? user.email : "لا يوجد مستخدم"
+      );
       setIsAuthed(!!user);
       setAuthChecked(true);
     });
     return unsubscribe;
   }, []);
+
   useEffect(() => {
     let isMounted = true;
 
@@ -112,10 +116,13 @@ export default function Index() {
   }
 
   return (
-    <View className="flex-1 bg-background dark:bg-darkBackground">
+    <SafeAreaView
+      edges={["top"]}
+      className="flex-1 bg-background dark:bg-darkBackground"
+    >
       {/* Header */}
       <View
-        className={`p-5 flex-row items-center gap-2 mt-10 ${
+        className={`p-5 flex-row items-center gap-2 mt-2 ${
           isRTL ? "flex-row" : "flex-row-reverse"
         }`}
       >
@@ -193,7 +200,6 @@ export default function Index() {
       </View>
 
       {/* Meals Content */}
-      {/* Meals Content */}
       {loading ? (
         <RecipeSkeleton />
       ) : meals.length === 0 ? (
@@ -207,10 +213,11 @@ export default function Index() {
           <FlashList
             data={meals}
             numColumns={2}
+            masonry
             contentContainerStyle={{ paddingVertical: 8, paddingBottom: 100 }}
             showsVerticalScrollIndicator={false}
             keyExtractor={(item) => item._id || (item as any).idMeal}
-            renderItem={({ item }: { item: any }) => {
+            renderItem={({ item, index }: { item: any; index: number }) => {
               // رابط صورة افتراضية تعمل دائماً في حال عدم وجود صورة
               const PLACEHOLDER_IMAGE =
                 "https://images.unsplash.com/photo-1498837167922-ddd27525d352?w=500&q=80";
@@ -229,17 +236,19 @@ export default function Index() {
               // 3. استخراج الـ ID
               const mealId = item._id || item.id || item.idMeal;
 
+              // ارتفاع تجريبي متناوب لإبراز شكل الـ masonry
+              const cardHeight = index % 2 === 0 ? 225 : 185;
+
               return (
                 <TouchableOpacity
                   activeOpacity={0.7}
                   onPress={() => mealId && router.push(`/details/${mealId}`)}
                   className="m-1.5"
-                  style={{ flex: 1, minHeight: 220 }}
                 >
                   <ImageBackground
                     source={{ uri: imageUrl }}
                     className="rounded-3xl overflow-hidden bg-gray-800"
-                    style={{ height: 220 }}
+                    style={{ height: cardHeight }}
                     imageStyle={{ resizeMode: "cover" }}
                   >
                     <LinearGradient
@@ -262,6 +271,6 @@ export default function Index() {
           />
         </View>
       )}
-    </View>
+    </SafeAreaView>
   );
 }

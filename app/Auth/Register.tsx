@@ -15,12 +15,13 @@ import { registerUser } from "../../src/api/authService";
 import { useTheme } from "../../store/useTheme";
 import { useAlert } from "../../components/CustomAlert";
 import { useFavorites } from "../../store/useFavoriteStore";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function RegisterScreen() {
   const router = useRouter();
   const { isDark } = useTheme();
   const { alert } = useAlert();
-  const setFavorites = useFavorites((state) => state.setFavorites); // دالة تفريغ المفضلة للمستخدم الجديد
+  const setFavorites = useFavorites((state) => state.setFavorites);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -36,12 +37,9 @@ export default function RegisterScreen() {
 
     setLoading(true);
     try {
-      // 1. إنشاء الحساب في Firebase
       const data = await registerUser(name, email, password);
-      
-      // 2. المستخدم الجديد، فمفضلته فاضية
       setFavorites([]);
-      
+
       alert(
         "نجاح 🍳",
         `تم إنشاء الحساب بنجاح، أهلاً بك ${data.user.displayName || name}`
@@ -68,103 +66,106 @@ export default function RegisterScreen() {
       className="flex-1"
       resizeMode="cover"
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        className="flex-1"
-      >
-        <ScrollView
-          contentContainerStyle={{
-            flexGrow: 1,
-            justifyContent: "center",
-          }}
-          className="p-6"
+      <SafeAreaView className="flex-1 bg-transparent">
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          className="flex-1"
         >
-          <View className="gap-3">
-            <TextInput
-              mode="outlined"
-              label="اسم المستخدم"
-              placeholder="عبدالرحمن"
-              value={name}
-              onChangeText={setName}
-              textColor={textColor}
-              outlineColor={isDark ? "#334B5B" : "#E2E8F0"}
-              activeOutlineColor={activeOutlineColor}
-              style={{ backgroundColor: inputBgColor }}
-              right={
-                <TextInput.Icon
-                  icon="account-outline"
-                  color={isDark ? "#94A3B8" : "#64748B"}
-                />
-              }
-            />
+          <ScrollView
+            contentContainerStyle={{
+              flexGrow: 1,
+              justifyContent: "center",
+            }}
+            className="p-6"
+            keyboardShouldPersistTaps="handled"
+          >
+            <View className="gap-3">
+              <TextInput
+                mode="outlined"
+                label="اسم المستخدم"
+                placeholder="عبدالرحمن"
+                value={name}
+                onChangeText={setName}
+                textColor={textColor}
+                outlineColor={isDark ? "#334B5B" : "#E2E8F0"}
+                activeOutlineColor={activeOutlineColor}
+                style={{ backgroundColor: inputBgColor }}
+                right={
+                  <TextInput.Icon
+                    icon="account-outline"
+                    color={isDark ? "#94A3B8" : "#64748B"}
+                  />
+                }
+              />
 
-            <TextInput
-              mode="outlined"
-              label="البريد الإلكتروني"
-              placeholder="example@domain.com"
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              textColor={textColor}
-              outlineColor={isDark ? "#334B5B" : "#E2E8F0"}
-              activeOutlineColor={activeOutlineColor}
-              style={{ backgroundColor: inputBgColor }}
-              right={
-                <TextInput.Icon
-                  icon="email-outline"
-                  color={isDark ? "#94A3B8" : "#64748B"}
-                />
-              }
-            />
+              <TextInput
+                mode="outlined"
+                label="البريد الإلكتروني"
+                placeholder="example@domain.com"
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                textColor={textColor}
+                outlineColor={isDark ? "#334B5B" : "#E2E8F0"}
+                activeOutlineColor={activeOutlineColor}
+                style={{ backgroundColor: inputBgColor }}
+                right={
+                  <TextInput.Icon
+                    icon="email-outline"
+                    color={isDark ? "#94A3B8" : "#64748B"}
+                  />
+                }
+              />
 
-            <TextInput
-              mode="outlined"
-              label="كلمة المرور"
-              placeholder="••••••••"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry={!showPassword}
-              textColor={textColor}
-              outlineColor={isDark ? "#334B5B" : "#E2E8F0"}
-              activeOutlineColor={activeOutlineColor}
-              style={{ backgroundColor: inputBgColor }}
-              right={
-                <TextInput.Icon
-                  icon={showPassword ? "eye-off-outline" : "eye-outline"}
-                  onPress={() => setShowPassword(!showPassword)}
-                  color={isDark ? "#94A3B8" : "#64748B"}
-                />
-              }
-            />
+              <TextInput
+                mode="outlined"
+                label="كلمة المرور"
+                placeholder="••••••••"
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry={!showPassword}
+                textColor={textColor}
+                outlineColor={isDark ? "#334B5B" : "#E2E8F0"}
+                activeOutlineColor={activeOutlineColor}
+                style={{ backgroundColor: inputBgColor }}
+                right={
+                  <TextInput.Icon
+                    icon={showPassword ? "eye-off-outline" : "eye-outline"}
+                    onPress={() => setShowPassword(!showPassword)}
+                    color={isDark ? "#94A3B8" : "#64748B"}
+                  />
+                }
+              />
 
-            <TouchableOpacity
-              onPress={handleRegister}
-              disabled={loading}
-              className="bg-[#FD802E] py-3.5 rounded-xl items-center mt-3"
-            >
-              {loading ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <Text className="text-white text-base font-bold">
-                  إنشاء الحساب
+              <TouchableOpacity
+                onPress={handleRegister}
+                disabled={loading}
+                className="bg-[#FD802E] py-3.5 rounded-xl items-center mt-3"
+              >
+                {loading ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text className="text-white text-base font-bold">
+                    إنشاء الحساب
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+
+            <View className="flex-row justify-center mt-6 gap-1.5">
+              <TouchableOpacity onPress={() => router.push("./Login")}>
+                <Text className="text-[#FD802E] font-bold text-md">
+                  تسجيل الدخول
                 </Text>
-              )}
-            </TouchableOpacity>
-          </View>
-
-          <View className="flex-row justify-center mt-6 gap-1.5">
-            <TouchableOpacity onPress={() => router.push("./Login")}>
-              <Text className="text-[#FD802E] font-bold text-md">
-                تسجيل الدخول
+              </TouchableOpacity>
+              <Text className="text-slate-500 dark:text-slate-400 text-md">
+                لديك حساب بالفعل؟
               </Text>
-            </TouchableOpacity>
-            <Text className="text-slate-500 dark:text-slate-400 text-md">
-              لديك حساب بالفعل؟
-            </Text>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
     </ImageBackground>
   );
 }

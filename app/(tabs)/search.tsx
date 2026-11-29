@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   ImageBackground,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { FlashList } from "@shopify/flash-list";
 import { useState, useEffect } from "react";
 import { Feather, Ionicons } from "@expo/vector-icons";
@@ -122,10 +123,13 @@ export default function Search() {
 
           // فلترة عدد المكونات
           if (filters.ingredients) {
-            const count = recipe.ingredients?.length ?? recipe.ingredientsAr?.length ?? 0;
+            const count =
+              recipe.ingredients?.length ?? recipe.ingredientsAr?.length ?? 0;
             if (filters.ingredients === "0-5" && count > 5) match = false;
-            if (filters.ingredients === "6-10" && (count < 6 || count > 10)) match = false;
-            if (filters.ingredients === "11-15" && (count < 11 || count > 15)) match = false;
+            if (filters.ingredients === "6-10" && (count < 6 || count > 10))
+              match = false;
+            if (filters.ingredients === "11-15" && (count < 11 || count > 15))
+              match = false;
             if (filters.ingredients === "16+" && count < 16) match = false;
           }
 
@@ -168,7 +172,10 @@ export default function Search() {
   };
 
   return (
-    <View className="flex-1 bg-white dark:bg-darkBackground px-4 pt-12">
+    <SafeAreaView
+      edges={["top"]}
+      className="flex-1 bg-white dark:bg-darkBackground px-4 pt-2"
+    >
       {/* 1. Header: زر العودة + حقل البحث + زر الفلترة */}
       <View className="flex-row items-center gap-2 mb-4">
         <TouchableOpacity
@@ -223,7 +230,15 @@ export default function Search() {
                   filters.category
                 : null,
               filters.ingredients
-                ? t(filters.ingredients === "0-5" ? "5 or fewer" : filters.ingredients === "6-10" ? "6 - 10" : filters.ingredients === "11-15" ? "11 - 15" : "16+")
+                ? t(
+                    filters.ingredients === "0-5"
+                      ? "5 or fewer"
+                      : filters.ingredients === "6-10"
+                        ? "6 - 10"
+                        : filters.ingredients === "11-15"
+                          ? "11 - 15"
+                          : "16+",
+                  )
                 : null,
             ]
               .filter(Boolean)
@@ -238,8 +253,12 @@ export default function Search() {
       )}
 
       {/* 2. شريط النتيجة وعداد النتائج */}
-      <View className={`items-center justify-between my-3 px-1 ${isArabic ? "flex-row-reverse" : "flex-row"}`}>
-        <Text className={"text-xl font-bold text-neutral-900 dark:text-white"}>
+      <View
+        className={`items-center justify-between my-3 px-1 ${
+          isArabic ? "flex-row-reverse" : "flex-row"
+        }`}
+      >
+        <Text className="text-xl font-bold text-neutral-900 dark:text-white">
           {t("results")}
         </Text>
         <Text className="text-sm font-medium text-neutral-400">
@@ -265,9 +284,7 @@ export default function Search() {
           </View>
         )}
 
-      {loading && (
-        <SearchSkeleton />
-      )}
+      {loading && <SearchSkeleton />}
 
       {!loading &&
         (query.length > 0 || hasActiveFilters) &&
@@ -283,7 +300,10 @@ export default function Search() {
               {t("no results subtitle")}
             </Text>
             <TouchableOpacity
-              onPress={() => setQuery("")}
+              onPress={() => {
+                setQuery("");
+                clearFilters();
+              }}
               activeOpacity={0.8}
               className="bg-[#FD802E] rounded-full px-8 py-3"
             >
@@ -298,39 +318,42 @@ export default function Search() {
       <FlashList
         data={results}
         numColumns={2}
-        keyExtractor={(item) =>
-          item.id || Math.random().toString()
-        }
+        masonry
+        keyExtractor={(item, index) => item.id || String(index)}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 100 }}
-        renderItem={({ item }) => {
+        renderItem={({ item, index }) => {
           const id = item.id; // معرف Firebase
           const title = getLocalizedMealName(item, language);
           const image = item.image || item.imageUrl || item.strMealThumb;
           const area =
             item.countryAr || item.country || item.strArea || "الشيف";
+          const categoryLabel = isArabic ? item.categoryAr : item.category;
+          const cardHeight = index % 2 === 0 ? 228 : 196;
 
           return (
             <TouchableOpacity
               activeOpacity={0.8}
-              className="flex-1 m-1.5"
+              className="m-1.5"
               onPress={() => router.push(`/details/${id}`)}
             >
-              <View className="rounded-3xl overflow-hidden bg-neutral-800 h-56 relative shadow-sm">
+              <View
+                style={{ height: cardHeight }}
+                className="rounded-3xl overflow-hidden bg-neutral-800 relative shadow-sm"
+              >
                 <ImageBackground
                   source={{ uri: image }}
                   className="w-full h-full justify-between p-3"
                   resizeMode="cover"
                 >
                   <View className="flex-row justify-end">
-                    <TouchableOpacity
-                      onPress={() => {
-                        // دالة إضافة/حذف من المفضلة
-                      }}
-                      className="bg-black/30 backdrop-blur-md p-2 rounded-full border border-white/20"
-                    >
-                      <Text className="text-white font-bold text-sm">{isArabic ? item.categoryAr  : item.category}</Text>
-                    </TouchableOpacity>
+                    {categoryLabel ? (
+                      <View className="bg-black/30 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/20">
+                        <Text className="text-white font-bold text-xs">
+                          {categoryLabel}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
 
                   <LinearGradient
@@ -365,6 +388,6 @@ export default function Search() {
         currentFilters={filters}
         categories={categories}
       />
-    </View>
+    </SafeAreaView>
   );
 }

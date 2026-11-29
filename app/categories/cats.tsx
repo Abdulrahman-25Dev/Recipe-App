@@ -5,6 +5,7 @@ import {
   ImageBackground,
   Text,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { FlashList } from "@shopify/flash-list";
 import { useRouter, Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -15,6 +16,9 @@ import i18n from "@/i18next/i18n";
 import { db } from "@/src/api/firebase";
 import { collection, getDocs } from "firebase/firestore";
 import CategoriesSkeleton from "@/components/CategoriesSkeleton";
+
+const DEFAULT_CATEGORY_IMAGE =
+  "https://images.unsplash.com/photo-1498837167922-ddd27525d352?w=500&q=80";
 
 export default function CategoriesScreen() {
   const [categories, setCategories] = useState<any[]>([]);
@@ -51,9 +55,7 @@ export default function CategoriesScreen() {
           });
         }
 
-        if (uniqueCategories.has(catName)) {
-          uniqueCategories.get(catName).mealCount += 1;
-        }
+        uniqueCategories.get(catName).mealCount += 1;
       });
 
       setCategories(Array.from(uniqueCategories.values()));
@@ -64,10 +66,7 @@ export default function CategoriesScreen() {
     }
   };
 
-  const DEFAULT_CATEGORY_IMAGE =
-    "https://images.unsplash.com/photo-1498837167922-ddd27525d352?w=500&q=80";
-
-  const CategoryCard = ({ item }: { item: any }) => {
+  const CategoryCard = ({ item, index }: { item: any; index: number }) => {
     const [imgError, setImgError] = useState(false);
 
     const categoryName = isRTL
@@ -86,6 +85,7 @@ export default function CategoriesScreen() {
         : DEFAULT_CATEGORY_IMAGE;
 
     const count = item.mealCount ?? item.recipesCount ?? 0;
+    const cardHeight = index % 2 === 0 ? 185 : 155;
 
     return (
       <TouchableOpacity
@@ -96,12 +96,12 @@ export default function CategoriesScreen() {
             params: { catId: item.name || item.strCategory },
           })
         }
-        className="flex-1 m-1.5"
+        className="m-1.5"
       >
         <ImageBackground
           source={{ uri: categoryImage }}
-          className="rounded-2xl overflow-hidden flex-1 bg-gray-800"
-          style={{ height: 170 }}
+          className="rounded-2xl overflow-hidden bg-gray-800"
+          style={{ height: cardHeight }}
           imageStyle={{ resizeMode: "cover" }}
           onError={() => setImgError(true)}
         >
@@ -125,9 +125,9 @@ export default function CategoriesScreen() {
               <Text className="text-gray-300 text-xs font-medium">
                 {count}{" "}
                 {isRTL
-                  ? count < 10
-                    ? "وصفات"
-                    : "وصفة"
+                  ? count === 1
+                    ? "وصفة"
+                    : "وصفات"
                   : count === 1
                     ? "Recipe"
                     : "Recipes"}
@@ -140,10 +140,13 @@ export default function CategoriesScreen() {
   };
 
   return (
-    <View className="flex-1 bg-background dark:bg-darkBackground">
+    <SafeAreaView
+      edges={["top"]}
+      className="flex-1 bg-background dark:bg-darkBackground"
+    >
       <Stack.Screen options={{ headerShown: false }} />
 
-      <View className="items-center justify-center mt-10 px-4 py-4 bg-background dark:bg-darkBackground">
+      <View className="items-center justify-center mt-2 px-4 py-4 bg-background dark:bg-darkBackground">
         <TouchableOpacity
           onPress={() => router.back()}
           className={`absolute ${isRTL ? "right-4" : "left-4"} p-2 rounded-full bg-black`}
@@ -164,15 +167,16 @@ export default function CategoriesScreen() {
       ) : (
         <FlashList
           data={categories}
-          renderItem={({ item }) => <CategoryCard item={item} />}
+          renderItem={({ item, index }) => <CategoryCard item={item} index={index} />}
           keyExtractor={(item, index) =>
             item.name || item.idCategory || String(index)
           }
           numColumns={2}
+          masonry
           contentContainerStyle={{ paddingVertical: 8 }}
           showsVerticalScrollIndicator={false}
         />
       )}
-    </View>
+    </SafeAreaView>
   );
 }

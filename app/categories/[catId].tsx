@@ -5,6 +5,7 @@ import {
   ImageBackground,
   Text,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { FlashList } from "@shopify/flash-list";
 import { useRouter, useLocalSearchParams, Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -14,7 +15,6 @@ import i18n from "@/i18next/i18n";
 import { db } from "@/src/api/firebase";
 import { collection, query, where, getDocs } from "firebase/firestore";
 import RecipeSkeleton from "../../components/RecipeSkeleton";
-
 
 const DEFAULT_MEAL_IMAGE =
   "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500&q=80";
@@ -59,7 +59,7 @@ export default function CategoryMealsScreen() {
     fetchMeals();
   }, [categoryName]);
 
-  const MealCard = ({ item }: { item: any }) => {
+  const MealCard = ({ item, index }: { item: any; index: number }) => {
     const [imgError, setImgError] = useState(false);
 
     const mealTitle = isRTL
@@ -79,6 +79,7 @@ export default function CategoryMealsScreen() {
 
     // بنجيب الـ ID من Firebase (اللي هو doc.id)
     const mealId = item.id || item._id || item.idMeal;
+    const cardHeight = index % 2 === 0 ? 195 : 165;
 
     return (
       <TouchableOpacity
@@ -89,13 +90,12 @@ export default function CategoryMealsScreen() {
             params: { mealId: String(mealId) },
           })
         }
-        className="m-1.5 flex-1"
-        style={{ minHeight: 180 }}
+        className="m-1.5"
       >
         <ImageBackground
           source={{ uri: imageUrl }}
           className="rounded-2xl overflow-hidden bg-gray-800"
-          style={{ height: 180 }}
+          style={{ height: cardHeight }}
           imageStyle={{ resizeMode: "cover" }}
           onError={() => setImgError(true)}
         >
@@ -120,11 +120,14 @@ export default function CategoryMealsScreen() {
   };
 
   return (
-    <View className="flex-1 bg-background dark:bg-darkBackground">
+    <SafeAreaView
+      edges={["top"]}
+      className="flex-1 bg-background dark:bg-darkBackground"
+    >
       <Stack.Screen options={{ headerShown: false }} />
 
       {/* Header */}
-      <View className="items-center justify-center px-4 py-4 bg-background dark:bg-darkBackground mt-10">
+      <View className="items-center justify-center px-4 py-4 bg-background dark:bg-darkBackground">
         <TouchableOpacity
           onPress={() => router.back()}
           className={`absolute ${isRTL ? "right-4" : "left-4"} p-2 rounded-full bg-black`}
@@ -136,33 +139,34 @@ export default function CategoryMealsScreen() {
           )}
         </TouchableOpacity>
         <Text
-          className={`text-2xl font-bold truncate text-center text-primary dark:text-darkPrimary`}
+          className="text-2xl font-bold truncate text-center text-primary dark:text-darkPrimary"
         >
-          {isRTL ? `${categoryAr || categoryName}` : `${categoryName}`}
+          {isRTL ? categoryAr || categoryName : categoryName}
         </Text>
       </View>
 
       {/* Content */}
       {loading ? (
-          <RecipeSkeleton />
+        <RecipeSkeleton />
       ) : meals.length > 0 ? (
         <FlashList
           data={meals}
-          renderItem={({ item }) => <MealCard item={item} />}
+          renderItem={({ item, index }) => <MealCard item={item} index={index} />}
           keyExtractor={(item, index) =>
             item.id || item._id || String(index)
           }
           numColumns={2}
+          masonry
           contentContainerStyle={{ paddingVertical: 8 }}
           showsVerticalScrollIndicator={false}
         />
       ) : (
-        <View className="flex-1 items-center justify-center">
-          <Text className="text-gray-500 dark:text-gray-300 text-lg font-semibold">
+        <View className="flex-1 items-center justify-center px-6">
+          <Text className="text-gray-500 dark:text-gray-300 text-lg font-semibold text-center">
             {isRTL ? "لا توجد وجبات في هذا التصنيف" : "No meals found"}
           </Text>
         </View>
       )}
-    </View>
+    </SafeAreaView>
   );
 }

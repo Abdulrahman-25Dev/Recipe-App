@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   Pressable,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18next/i18n";
 import { useTheme } from "../../store/useTheme";
@@ -96,7 +97,10 @@ const FilterBottomSheet = ({
           onPress={onClose}
         />
 
-        <View className="rounded-t-[32px] bg-white dark:bg-darkCard overflow-hidden max-h-[88%]">
+        <SafeAreaView
+          edges={["bottom"]}
+          className="rounded-t-[32px] bg-white dark:bg-darkCard overflow-hidden max-h-[88%]"
+        >
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: 28 }}
@@ -201,7 +205,7 @@ const FilterBottomSheet = ({
               </TouchableOpacity>
             </View>
           </ScrollView>
-        </View>
+        </SafeAreaView>
       </View>
     </Modal>
   );

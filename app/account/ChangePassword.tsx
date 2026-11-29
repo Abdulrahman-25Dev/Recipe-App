@@ -20,6 +20,7 @@ import { useTheme } from "../../store/useTheme";
 import { auth } from "../../src/api/firebase";
 import { updatePassword, reauthenticateWithCredential, EmailAuthProvider } from "firebase/auth";
 
+
 export default function ChangePasswordScreen() {
   const { isDark } = useTheme();
   const router = useRouter();

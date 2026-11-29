@@ -3,15 +3,16 @@ import {
   Text,
   Image,
   ScrollView,
-  ActivityIndicator,
   Pressable,
   Switch,
 } from "react-native";
 import React, { useEffect, useState } from "react";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { getMealById } from "../../src/api/meal";
 import { useFavorites } from "../../store/useFavoriteStore";
 import i18n from "../../i18next/i18n";
+import DetailsSkeleton from "../../components/DetailsSkeleton";
 
 // استيراد الأيقونات من Lucide
 import {
@@ -30,6 +31,7 @@ const HARAM_INGREDIENTS = ["pork", "bacon", "ham", "pepperoni", "prosciutto"];
 
 export default function MealDetails() {
   const { mealId } = useLocalSearchParams();
+  const insets = useSafeAreaInsets();
   const [meal, setMeal] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [isHaram, setIsHaram] = useState(false);
@@ -48,7 +50,7 @@ export default function MealDetails() {
     if (!mealId) return;
     const fetchMeal = async () => {
       setLoading(true);
-      const data = await getMealById(String(mealId));
+      const data: any = await getMealById(String(mealId));
       setMeal(data);
 
       if (data && Array.isArray(data.ingredients)) {
@@ -72,12 +74,7 @@ export default function MealDetails() {
 
   if (loading || !meal) {
     return (
-      <View className="flex-1 items-center justify-center bg-background dark:bg-darkBackground">
-        <ActivityIndicator size="large" color="#FD802E" />
-        <Text className="text-text dark:text-darkText mt-4">
-          جاري تحميل تفاصيل الوصفة...
-        </Text>
-      </View>
+      <DetailsSkeleton />
     );
   }
 
@@ -119,20 +116,26 @@ export default function MealDetails() {
       : meal.instructions || []
     : meal.instructions || [];
 
+  const topActionOffset = insets.top + 10;
+
   if (isHaram) {
     return (
-      <View className="flex-1 bg-background dark:bg-darkBackground">
+      <View
+        style={{ paddingTop: insets.top }}
+        className="flex-1 bg-background dark:bg-darkBackground"
+      >
         <Stack.Screen options={{ headerShown: false }} />
         <View className="flex-1 items-center justify-center px-6">
           <Pressable
             onPress={() => router.back()}
-            className="absolute top-4 bg-black right-4 z-10 p-2 rounded-full shadow mt-7"
+            style={{ top: topActionOffset }}
+            className="bg-black right-4 z-10 p-2 rounded-full shadow absolute"
           >
             <ArrowRight size={24} color="#FD802E" />
           </Pressable>
           <Image
             source={{ uri: imageUrl }}
-            className="w-full h-64 rounded-lg mb-6 mt-16"
+            className="w-full h-64 rounded-lg mb-6 mt-12"
             style={{ resizeMode: "cover" }}
           />
           <Text className="text-2xl font-bold text-primary mb-4 text-center">
@@ -167,14 +170,16 @@ export default function MealDetails() {
 
           <Pressable
             onPress={() => router.back()}
-            className="absolute top-4 bg-black/60 right-4 z-10 p-2.5 rounded-full shadow mt-7"
+            style={{ top: topActionOffset }}
+            className="bg-black/60 right-4 z-10 p-2.5 rounded-full shadow absolute"
           >
             <ArrowRight size={22} color="#FD802E" />
           </Pressable>
 
           <Pressable
             onPress={() => toggleFavorite(meal)}
-            className="absolute top-4 bg-black/60 left-4 z-10 p-2.5 rounded-full shadow mt-7"
+            style={{ top: topActionOffset }}
+            className="bg-black/60 left-4 z-10 p-2.5 rounded-full shadow absolute"
           >
             <Heart
               size={22}

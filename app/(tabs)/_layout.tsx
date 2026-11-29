@@ -1,5 +1,6 @@
 import { View, Pressable, StyleSheet } from "react-native";
 import { Tabs, useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Home, Search, Heart, Settings2, Dices } from "lucide-react-native";
 import { useTheme } from "../../store/useTheme";
 import { useTranslation } from "react-i18next";
@@ -8,6 +9,9 @@ export default function TabLayout() {
   const { isDark } = useTheme();
   const router = useRouter();
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
+
+  const bottomInset = Math.max(insets.bottom, 10);
 
   const handleRandomRecipe = async () => {
     try {
@@ -27,7 +31,7 @@ export default function TabLayout() {
         tabBarStyle: {
           backgroundColor: isDark ? "#223D4D" : "#F2F2F2",
           borderTopWidth: 0,
-          height: 75,
+          height: 65 + bottomInset,
           position: "absolute",
           bottom: 0,
           left: 0,
@@ -37,9 +41,7 @@ export default function TabLayout() {
           shadowOffset: { width: 0, height: -6 },
           shadowOpacity: 0.14,
           shadowRadius: 14,
-          // borderTopLeftRadius: 30,
-          // borderTopRightRadius: 30,
-          paddingBottom: 10,
+          paddingBottom: bottomInset,
         },
       }}
     >
@@ -70,7 +72,7 @@ export default function TabLayout() {
               <View
                 style={[
                   styles.randomButton,
-                  { backgroundColor: "#FD802E"  },
+                  { backgroundColor: "#FD802E" },
                 ]}
               >
                 <Dices size={30} color="#FFFFFF" />

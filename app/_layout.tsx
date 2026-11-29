@@ -11,6 +11,7 @@ import Onboarding from "../components/Onboarding";
 import { AlertProvider } from "../components/CustomAlert";
 import OfflineAlert from "../components/OfflineAlert";
 import { useFavorites } from "../store/useFavoriteStore";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 
 I18nManager.allowRTL(false);
 I18nManager.forceRTL(false);
@@ -31,7 +32,7 @@ export default function RootLayout() {
       loadFavorites();
     }, 1000); // ننتظر ثانية عشان Firebase يخلص تهيئة الجلسة
     return () => clearTimeout(timer);
-  }, []);
+  }, [loadFavorites]);
 
   // 1. التحقق مما إذا كانت هذه هي المرة الأولى لفتح التطبيق
   useEffect(() => {
@@ -91,13 +92,15 @@ export default function RootLayout() {
   // رابعاً: التطبيق الرسمي، وشاشة تسجيل الدخول محمية من داخل الصفحة الرئيسية
   // بحيث يُعاد التوجيه لـ Login عند عدم وجود توكن (index.tsx)
   return (
-    <AlertProvider>
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="Auth/Login" />
-        <Stack.Screen name="Auth/Register" />
-      </Stack>
-      <OfflineAlert />
-    </AlertProvider>
+    <SafeAreaProvider>
+      <AlertProvider>
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="Auth/Login" />
+          <Stack.Screen name="Auth/Register" />
+        </Stack>
+        <OfflineAlert />
+      </AlertProvider>
+    </SafeAreaProvider>
   );
 }

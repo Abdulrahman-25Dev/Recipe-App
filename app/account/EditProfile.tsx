@@ -9,17 +9,16 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  Image,
 } from "react-native";
+import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import i18n from "../../i18next/i18n";
 import * as ImagePicker from "expo-image-picker";
 import { ChevronLeft, ChevronRight, User2, Camera } from "lucide-react-native";
 import { useAlert } from "../../components/CustomAlert";
-// استبدلنا AsyncStorage و authService القديم بـ Firebase
 import { auth, db } from "../../src/api/firebase";
-import { doc, getDoc, updateDoc } from "firebase/firestore";
+import { doc, getDoc, setDoc } from "firebase/firestore";
 import { updateProfile } from "firebase/auth";
 
 export default function EditProfileScreen() {
@@ -54,16 +53,20 @@ export default function EditProfileScreen() {
     fetchUserData();
   }, [t]);
 
+  // اختيار الصورة وتحويلها لـ Base64 مباشرة
   const pickImage = async () => {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"],
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.8,
+        quality: 0.4,
+        base64: true,
       });
-      if (!result.canceled && result.assets[0]?.uri) {
-        setProfileImage(result.assets[0].uri); // سيتم حفظه محلياً مؤقتاً لحين حل مشكلة الرفع
+
+      if (!result.canceled && result.assets[0]?.base64) {
+        const base64Image = `data:image/jpeg;base64,${result.assets[0].base64}`;
+        setProfileImage(base64Image);
       }
     } catch {
       alert(t("error"), t("photo pick failed"));
@@ -84,22 +87,23 @@ export default function EditProfileScreen() {
 
     setIsSubmitting(true);
     try {
-      // 1. تحديث الاسم في Firebase Auth (عشان يظهر في أي مكان تاني)
       await updateProfile(user, { displayName: username.trim() });
 
-      // 2. تحديث البيانات في Firestore
       const userDocRef = doc(db, "users", user.uid);
-      await updateDoc(userDocRef, {
-        name: username.trim(),
-        bio: bio.trim(),
-        // نترك الصورة كما هي حالياً، أو نحفظ المسار المحلي لو المستخدم غيرها
-        // عند حل مشكلة الرفع، سنستبدل هذا برابط Firebase Storage
-        profileImage: profileImage, 
-      });
+      await setDoc(
+        userDocRef,
+        {
+          name: username.trim(),
+          bio: bio.trim(),
+          profileImage,
+        },
+        { merge: true }
+      );
 
       alert(t("edit profile"), t("profile updated"));
       router.back();
     } catch (error: any) {
+      console.error(error);
       alert(t("error"), error?.message || "حدث خطأ أثناء الحفظ");
     } finally {
       setIsSubmitting(false);
@@ -111,7 +115,7 @@ export default function EditProfileScreen() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       className="flex-1 bg-[#fffdfa] dark:bg-darkBackground"
     >
-      {/* الهيدر: زر الرجوع + العنوان */}
+      {/* الهيدر */}
       <View className="relative flex-row items-center justify-center py-4 mt-10">
         <Pressable
           onPress={() => router.back()}
@@ -140,8 +144,9 @@ export default function EditProfileScreen() {
             {profileImage ? (
               <Image
                 source={{ uri: profileImage }}
-                className="w-full h-full"
-                resizeMode="cover"
+                style={{ width: "100%", height: "100%" }}
+                contentFit="cover"
+                transition={150}
                 onError={() => setProfileImage(null)}
               />
             ) : (
@@ -163,7 +168,11 @@ export default function EditProfileScreen() {
         {/* حقول النموذج */}
         <View className="px-6 mt-8 gap-5">
           <View className="gap-2">
-            <Text className={`text-sm font-semibold text-[#4a2c11] dark:text-darkText ${isRTL ? "text-right" : "text-left"}`}>
+            <Text
+              className={`text-sm font-semibold text-[#4a2c11] dark:text-darkText ${
+                isRTL ? "text-right" : "text-left"
+              }`}
+            >
               {t("username")}
             </Text>
             <TextInput
@@ -171,12 +180,18 @@ export default function EditProfileScreen() {
               onChangeText={setUsername}
               placeholder={t("username")}
               placeholderTextColor="#b8a88f"
-              className={`bg-white dark:bg-darkBackground rounded-2xl border border-[#ece2d2] dark:border-gray-800 p-4 text-base text-[#4a2c11] dark:text-darkText ${isRTL ? "text-right" : "text-left"}`}
+              className={`bg-white dark:bg-darkBackground rounded-2xl border border-[#ece2d2] dark:border-gray-800 p-4 text-base text-[#4a2c11] dark:text-darkText ${
+                isRTL ? "text-right" : "text-left"
+              }`}
             />
           </View>
 
           <View className="gap-2">
-            <Text className={`text-sm font-semibold text-[#4a2c11] dark:text-darkText ${isRTL ? "text-right" : "text-left"}`}>
+            <Text
+              className={`text-sm font-semibold text-[#4a2c11] dark:text-darkText ${
+                isRTL ? "text-right" : "text-left"
+              }`}
+            >
               {t("kitchen motto")}
             </Text>
             <TextInput
@@ -187,10 +202,16 @@ export default function EditProfileScreen() {
               numberOfLines={3}
               placeholder={t("welcome to your own kitchen")}
               placeholderTextColor="#b8a88f"
-              className={`bg-white dark:bg-darkBackground rounded-2xl border border-[#ece2d2] dark:border-gray-800 p-4 text-base text-[#4a2c11] dark:text-darkText min-h-[100px] ${isRTL ? "text-right" : "text-left"}`}
+              className={`bg-white dark:bg-darkBackground rounded-2xl border border-[#ece2d2] dark:border-gray-800 p-4 text-base text-[#4a2c11] dark:text-darkText min-h-[100px] ${
+                isRTL ? "text-right" : "text-left"
+              }`}
               style={{ textAlignVertical: "top" }}
             />
-            <Text className={`text-xs text-gray-400 dark:text-gray-500 ${isRTL ? "text-right" : "text-left"}`}>
+            <Text
+              className={`text-xs text-gray-400 dark:text-gray-500 ${
+                isRTL ? "text-right" : "text-left"
+              }`}
+            >
               {bio.length}/60
             </Text>
           </View>

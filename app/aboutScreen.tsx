@@ -122,8 +122,8 @@ export default function AboutApp() {
             "Expo SDK 55",
             "Zustand",
             "Tailwind CSS",
-            "TheMealDB API / MongoDB",
-            "DeepL translate API",
+            "TheMealDB API / Firebase",
+            "Google/DeepL translate API",
           ].map((item) => (
             <View
               key={item}

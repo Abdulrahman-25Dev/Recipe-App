@@ -1,4 +1,5 @@
 import { View, Text, ImageBackground, TouchableOpacity } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { FlashList } from "@shopify/flash-list";
 import React from "react";
 import { router } from "expo-router";
@@ -22,7 +23,10 @@ const Favorites = () => {
   const { favorites, toggleFavorite } = useFavorites((state) => state);
 
   return (
-    <View className="flex-1 bg-background dark:bg-darkBackground px-4 pt-12">
+    <SafeAreaView
+      edges={["top"]}
+      className="flex-1 bg-background dark:bg-darkBackground px-4 pt-2"
+    >
       {/* 1. الهيدر مع عدد الوصفات المحفوظة */}
       <View className="flex-row items-center justify-between my-4 px-1">
         <View className="flex-row items-center gap-6">
@@ -75,24 +79,29 @@ const Favorites = () => {
           <FlashList
             data={favorites}
             numColumns={2}
+            masonry
             contentContainerStyle={{ paddingVertical: 10, paddingBottom: 100 }}
             showsVerticalScrollIndicator={false}
             keyExtractor={(item) => getMealId(item)}
-            renderItem={({ item }) => {
+            renderItem={({ item, index }) => {
               const id = getMealId(item);
               const title = getLocalizedMealName(item, language);
               const image = item.image || item.strMealThumb;
               const category = isArabic
                 ? item.categoryAr || item.category || item.strCategory
                 : item.category || item.strCategory;
+              const cardHeight = index % 2 === 0 ? 228 : 196;
 
               return (
                 <TouchableOpacity
                   activeOpacity={0.8}
                   onPress={() => router.push(`/details/${id}`)}
-                  className="flex-1 m-1.5"
+                  className="m-1.5"
                 >
-                  <View className="rounded-3xl overflow-hidden bg-neutral-800 h-56 relative shadow-md shadow-black/20 border border-neutral-100/10">
+                  <View
+                    style={{ height: cardHeight }}
+                    className="rounded-3xl overflow-hidden bg-neutral-800 relative shadow-md shadow-black/20 border border-neutral-100/10"
+                  >
                     <ImageBackground
                       source={{ uri: image }}
                       className="w-full h-full justify-between p-3"
@@ -140,7 +149,7 @@ const Favorites = () => {
           />
         </View>
       )}
-    </View>
+    </SafeAreaView>
   );
 };
 
